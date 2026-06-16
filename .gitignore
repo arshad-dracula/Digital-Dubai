@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.env
+*.local
+*.bak
+.DS_Store
+
+# Third-party reference project (not part of our app)
+Dubai-RE-Digital-Twin-main/

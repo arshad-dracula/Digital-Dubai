@@ -1,0 +1,24 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    { "type": "Feature", "geometry": { "type": "Point", "coordinates": [55.2796, 25.1975] }, "properties": { "id": "dt-01", "name": "The Dubai Mall", "type": "Shopping", "cluster": "Downtown Dubai", "rating": 4.7, "review_count": 18452 } },
+    { "type": "Feature", "geometry": { "type": "Point", "coordinates": [55.2744, 25.1972] }, "properties": { "id": "dt-02", "name": "Burj Khalifa — At The Top", "type": "Attractions", "cluster": "Downtown Dubai", "rating": 4.8, "review_count": 22310 } },
+    { "type": "Feature", "geometry": { "type": "Point", "coordinates": [55.2729, 25.1933] }, "properties": { "id": "dt-03", "name": "Dubai Opera", "type": "Attractions", "cluster": "Downtown Dubai", "rating": 4.6, "review_count": 5121 } },
+    { "type": "Feature", "geometry": { "type": "Point", "coordinates": [55.2762, 25.1942] }, "properties": { "id": "dt-04", "name": "Address Downtown", "type": "Hotels", "cluster": "Downtown Dubai", "rating": 4.7, "review_count": 6890 } },
+    { "type": "Feature", "geometry": { "type": "Point", "coordinates": [55.2750, 25.1939] }, "properties": { "id": "dt-05", "name": "Souk Al Bahar", "type": "Shopping", "cluster": "Downtown Dubai", "rating": 4.4, "review_count": 4310 } },
+    { "type": "Feature", "geometry": { "type": "Point", "coordinates": [55.2745, 25.1948] }, "properties": { "id": "dt-06", "name": "Thiptara Restaurant", "type": "Restaurants", "cluster": "Downtown Dubai", "rating": 4.5, "review_count": 2114 } },
+    { "type": "Feature", "geometry": { "type": "Point", "coordinates": [55.2699, 25.2012] }, "properties": { "id": "dt-07", "name": "Burj Khalifa / Dubai Mall Metro Station", "type": "Transport", "cluster": "Downtown Dubai", "rating": 4.2, "review_count": 1893 } },
+    { "type": "Feature", "geometry": { "type": "Point", "coordinates": [55.1399, 25.0763] }, "properties": { "id": "mar-01", "name": "Dubai Marina Mall", "type": "Shopping", "cluster": "Dubai Marina", "rating": 4.5, "review_count": 9215 } },
+    { "type": "Feature", "geometry": { "type": "Point", "coordinates": [55.1393, 25.0772] }, "properties": { "id": "mar-02", "name": "Pier 7", "type": "Restaurants", "cluster": "Dubai Marina", "rating": 4.4, "review_count": 3870 } },
+    { "type": "Feature", "geometry": { "type": "Point", "coordinates": [55.1413, 25.0755] }, "properties": { "id": "mar-03", "name": "Address Dubai Marina", "type": "Hotels", "cluster": "Dubai Marina", "rating": 4.6, "review_count": 5240 } },
+    { "type": "Feature", "geometry": { "type": "Point", "coordinates": [55.1190, 25.0789] }, "properties": { "id": "mar-04", "name": "Ain Dubai — Bluewaters", "type": "Attractions", "cluster": "Dubai Marina", "rating": 4.6, "review_count": 7654 } },
+    { "type": "Feature", "geometry": { "type": "Point", "coordinates": [55.1330, 25.0780] }, "properties": { "id": "mar-05", "name": "Marina Pharmacy JBR", "type": "Pharmacies", "cluster": "Dubai Marina", "rating": 4.1, "review_count": 412 } },
+    { "type": "Feature", "geometry": { "type": "Point", "coordinates": [55.1483, 25.0800] }, "properties": { "id": "mar-06", "name": "Sobha Realty Metro Station", "type": "Transport", "cluster": "Dubai Marina", "rating": 4.2, "review_count": 980 } },
+    { "type": "Feature", "geometry": { "type": "Point", "coordinates": [55.2972, 25.2632] }, "properties": { "id": "bd-01", "name": "Al Fahidi Fort — Dubai Museum", "type": "Attractions", "cluster": "Bur Dubai", "rating": 4.3, "review_count": 6120 } },
+    { "type": "Feature", "geometry": { "type": "Point", "coordinates": [55.2961, 25.2643] }, "properties": { "id": "bd-02", "name": "Textile Souk", "type": "Shopping", "cluster": "Bur Dubai", "rating": 4.3, "review_count": 2980 } },
+    { "type": "Feature", "geometry": { "type": "Point", "coordinates": [55.2997, 25.2641] }, "properties": { "id": "bd-03", "name": "Arabian Tea House", "type": "Restaurants", "cluster": "Bur Dubai", "rating": 4.6, "review_count": 4530 } },
+    { "type": "Feature", "geometry": { "type": "Point", "coordinates": [55.3035, 25.2545] }, "properties": { "id": "bd-04", "name": "BurJuman Centre", "type": "Shopping", "cluster": "Bur Dubai", "rating": 4.4, "review_count": 7811 } },
+    { "type": "Feature", "geometry": { "type": "Point", "coordinates": [55.2966, 25.2628] }, "properties": { "id": "bd-05", "name": "Arabian Courtyard Hotel & Spa", "type": "Hotels", "cluster": "Bur Dubai", "rating": 4.2, "review_count": 2310 } },
+    { "type": "Feature", "geometry": { "type": "Point", "coordinates": [55.2940, 25.2620] }, "properties": { "id": "bd-06", "name": "BinSina Pharmacy Al Fahidi", "type": "Pharmacies", "cluster": "Bur Dubai", "rating": 4.0, "review_count": 287 } }
+  ]
+}

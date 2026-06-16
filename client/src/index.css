@@ -1,0 +1,44 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html,
+body,
+#root {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  font-family: ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+  background: #05070f;
+  color: #e5e7eb;
+}
+
+/* Dark glass panel — Cesium scene shows through at the edges */
+.glass-panel {
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  background: rgba(8, 12, 24, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+}
+
+.kpi-accent {
+  color: #ff4d6e;
+}
+
+/* slim dark scrollbars inside panels */
+.glass-panel ::-webkit-scrollbar,
+.glass-panel::-webkit-scrollbar {
+  width: 6px;
+}
+.glass-panel ::-webkit-scrollbar-thumb,
+.glass-panel::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.15);
+  border-radius: 3px;
+}
+
+/* Hide Cesium's credit strip behind the UI but keep it accessible */
+.cesium-viewer-bottom {
+  z-index: 5;
+}
