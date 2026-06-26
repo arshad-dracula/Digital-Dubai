@@ -1,7 +1,8 @@
 {
-  "name": "dubai-tourism-client",
+  "name": "digital-dubai-client",
   "private": true,
   "version": "0.1.0",
+  "description": "Digital Dubai data-visualization client — React + CesiumJS dashboard.",
   "type": "module",
   "scripts": {
     "dev": "vite",

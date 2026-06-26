@@ -1,43 +1,72 @@
-# Dubai Tourism Intelligence
+# Digital Dubai — Data Visualization
 
-Browser-based tourism spend dashboard: a CesiumJS 3D geospatial viewer (Gaussian splat city scene) with a React analytics overlay.
+A browser-based 3D data-visualization dashboard for Dubai: a CesiumJS digital-twin
+(Gaussian-splat city scene over Cesium World Terrain) with a React analytics overlay
+that breaks credit-card spend down **per cluster** (Downtown Dubai, Dubai Marina, Bur Dubai).
+
+## Experience
+
+- **Globe → Aerial → Cluster.** A cinematic globe-entry scene with a pulsing Dubai
+  marker flies the camera into an aerial overview. Outlined cluster zones show a hover
+  tooltip (total spend · top category · top nationality); clicking one flies in and
+  streams that cluster's Cesium Ion 3D tileset.
+- **Per-cluster insight.** Selecting a cluster reveals page-centered KPIs, a searchable
+  venue list (left), a cluster/landmark detail panel (right), and compact analytics
+  charts — By Nationality, By Category, Consumption (hourly + weekday/weekend) — all
+  scoped to that cluster.
+- **Landmarks.** Category-icon map pins (multi-category aware — e.g. The Dubai Mall is
+  shopping + dining + attractions + entertainment). Clicking a pin _or_ a list row zooms
+  to it and opens a detail panel with payment/wallet/nationality breakdowns and paginated
+  user reviews.
+- **Filters drive everything.** A centered filter bar (Nationality, Category, Payment,
+  Date range, Hours) with select-all / clear-all updates the KPIs, charts, pins and list
+  together. The charts hide while a filter is open and the whole bottom section collapses
+  via an arrow handle.
+- **Theming.** Dark teal/Poppins glass UI. The Debug menu (top-right) exposes a live UI
+  transparency slider and layout presets (Split / Mirror / Focus), plus camera and
+  lighting tuning.
 
 ## Stack
 
-- **Client** — React 18 + TypeScript + Vite, Zustand, Recharts, Tailwind. CesiumJS loaded from the Sandcastle CDN in `index.html` (not npm).
-- **Server** — Node 20 / Express, PostgreSQL + PostGIS, Redis (60s aggregation cache, fails open if Redis is down).
+- **Client** — React 18 + TypeScript + Vite, Zustand (state), Recharts (charts),
+  Tailwind. CesiumJS is loaded from the Sandcastle CDN in `index.html` (not npm).
+- **Server** (optional) — Node 20 / Express + PostgreSQL/PostGIS + Redis. The client
+  proxies `/api/*` to it, but **falls back to deterministic mock data** when the API is
+  unavailable, so the dashboard is fully functional client-only.
 
-## Setup
+## Run the client
 
 ```sh
-npm run install:all          # root + server + client deps
-copy .env.example .env       # fill in DATABASE_URL / REDIS_URL / Cesium vars
-copy .env.example client\.env
-copy .env.example server\.env
-createdb dubai_tourism       # Postgres DB with PostGIS available
-npm run seed                 # schema + venues + transactions + cache warm
-npm run dev                  # server :3001 + client :5173
+cd client
+npm install
+npm run dev          # http://localhost:5173
 ```
 
-`VITE_CESIUM_TILESET_URL` and `VITE_CESIUM_ION_TOKEN` go in `client/.env`. Without them the app still runs — the camera parks over Dubai on the default globe and all overlay layers work.
+Optional Cesium Ion config in `client/.env`:
 
-Regenerate synthetic data (deterministic, seeded): `npm run generate:data`.
+```
+VITE_CESIUM_ION_TOKEN=...     # enables World Terrain + Ion imagery + 3D tilesets
+VITE_CESIUM_TILESET_URL=...   # extra splat tileset (optional)
+```
 
-## API
+Without a token the app still runs on the default globe with all overlay layers working.
+To run the full stack (server + client) see the scripts in the root `package.json`.
 
-| Endpoint | Returns |
-| --- | --- |
-| `GET /api/summary` | global KPIs (total spend, avg ticket, tx count, top nationality) |
-| `GET /api/clusters` | `ClusterSummary[]` for Bur Dubai / Downtown / Marina |
-| `GET /api/venues` | `AggregatedVenue[]`, `?cluster=` and `?sort_by=total_spend\|tx_count` |
-| `GET /api/venue/:id` | full venue detail for the right panel |
+## Map look
 
-All endpoints accept `nationality`, `category` (comma-separated), `hour_min`, `hour_max`. Each unique filter combination is cached in Redis for 60 seconds.
+Lighting/terrain/water are ported from the `Dubai-RE-Digital-Twin` reference: World
+Terrain with water mask + vertex normals, a directional-sun light, fog/ground-atmosphere,
+and a balanced imagery color-grade that swaps between a neutral globe preset and a warmer
+city preset on the fly-in.
 
-## Architecture notes
+## Project layout
 
-- **Interaction model**: the app opens at an aerial overview of Dubai with outlined polygons for the three areas (hover shows the name) and **no 3D tiles loaded**. Clicking an area flies the camera in and lazily streams that cluster's Cesium Ion tileset (Downtown/Bur Dubai share asset `4572582` "dubai extended area"; Marina is `4559039`). Venue markers, name labels, heatmap and spend columns render only inside an active cluster and follow the dashboard filters. The "Dubai" breadcrumb returns to the overview and hides the tiles.
-- **Data flow**: filter pill → Zustand `filterStore` → `useSpendData` fetches all endpoints → `venueStore` → Cesium layers and panels re-render. Filter changes never reload the Cesium scene, only overlay primitives.
-- **Heatmap**: the 50×50 spend-density grid is recomputed on every filter change and rendered through a red→orange→yellow→cyan→blue ramp onto a canvas draped as a single-tile imagery layer over the cluster extent (canvas-drape stands in for the CustomShader uniform-array approach and is visually equivalent over the splat scene).
-- **Markers**: `BillboardCollection`, runtime canvas circle textures, radius 14–48px normalized over the current result set, color by top category.
-- **Columns**: top-5 venues as cylinder entities, heights animated over 600ms via `CallbackProperty`, polyline base rings.
+```
+client/src/
+  cesium/cameraControl.ts        orbit pivot, pan, cinematic flights, lighting presets
+  components/cesium/             viewer, globe entry, area outlines, landmark pins, heatmap, debug
+  components/layout/             TopBar, Breadcrumb, BottomPanels (filters + charts),
+                                 LandmarkListPanel, ClusterPanel, LandmarkPanel, ClusterTooltip
+  store/                         venueStore, filterStore, uiStore, debugStore (Zustand)
+  data/                          landmarks, reviews, mock data + temporal model
+```

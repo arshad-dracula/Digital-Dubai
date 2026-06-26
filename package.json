@@ -1,7 +1,8 @@
 {
-  "name": "dubai-tourism-intelligence",
+  "name": "digital-dubai-data-visualization",
   "private": true,
   "version": "0.1.0",
+  "description": "Digital Dubai — CesiumJS digital-twin dashboard visualizing per-cluster credit-card spend across Dubai.",
   "scripts": {
     "dev": "concurrently -n server,client -c blue,green \"npm --prefix server run dev\" \"npm --prefix client run dev\"",
     "dev:server": "npm --prefix server run dev",
