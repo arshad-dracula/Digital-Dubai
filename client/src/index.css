@@ -2,6 +2,18 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Digital-twin theme tokens */
+:root {
+  --accent: #00d4aa;
+  --accent-dim: rgba(0, 212, 170, 0.2);
+  --bg: #0d1117;
+  --glass: rgba(24, 27, 33, 0.58);
+  --glass-border: rgba(255, 255, 255, 0.1);
+  --text: #e6edf3;
+  --text-dim: #8b949e;
+  --font: "Poppins", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
 html,
 body,
 #root {
@@ -9,22 +21,23 @@ body,
   width: 100%;
   height: 100%;
   overflow: hidden;
-  font-family: ui-sans-serif, system-ui, "Segoe UI", sans-serif;
-  background: #05070f;
-  color: #e5e7eb;
+  font-family: var(--font);
+  background: var(--bg);
+  color: var(--text);
 }
 
 /* Dark glass panel — Cesium scene shows through at the edges */
 .glass-panel {
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  background: rgba(8, 12, 24, 0.82);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  background: var(--glass);
+  border: 1px solid var(--glass-border);
   border-radius: 12px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
 }
 
 .kpi-accent {
-  color: #ff4d6e;
+  color: var(--accent);
 }
 
 /* slim dark scrollbars inside panels */
@@ -38,7 +51,41 @@ body,
   border-radius: 3px;
 }
 
+/* Teal accent for native form controls (checkboxes, range sliders) */
+input[type="checkbox"],
+input[type="range"] {
+  accent-color: var(--accent);
+}
+
 /* Hide Cesium's credit strip behind the UI but keep it accessible */
 .cesium-viewer-bottom {
   z-index: 5;
+}
+
+/* Globe-entry hint pulse */
+@keyframes globeHintPulse {
+  0%, 100% { opacity: 0.7; }
+  50% { opacity: 1; }
+}
+
+/* Filter popover pull-up: slide+fade in from below its pill. */
+@keyframes filterPopIn {
+  from { opacity: 0; transform: translate(-50%, 10px) scale(0.97); }
+  to   { opacity: 1; transform: translate(-50%, 0) scale(1); }
+}
+.filter-pop {
+  animation: filterPopIn 0.2s cubic-bezier(.4, 0, .2, 1);
+}
+
+/* UI fade-in once we're inside the Dubai view. The .app-ui wrapper holds
+   all dashboard panels; they stay hidden during the globe-entry scene and
+   fade in (staggered by child) when `app-ready` lands on <body>. */
+.app-ui {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.8s ease;
+}
+body.app-ready .app-ui {
+  opacity: 1;
+  pointer-events: auto;
 }

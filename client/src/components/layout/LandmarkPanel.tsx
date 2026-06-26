@@ -1,7 +1,11 @@
-import { useState } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from "recharts";
 import type { Landmark } from "../../data/landmarks";
-import { SCHEME_COLORS } from "../../types";
+import { getReviews } from "../../data/reviews";
+import { getLandmarkCategories } from "../../data/landmarks";
+import { CATEGORY_COLORS, SCHEME_COLORS } from "../../types";
+
+const REVIEWS_PER_PAGE = 3;
 
 const fmtAED = (n: number) =>
   n >= 1_000_000 ? `${(n / 1_000_000).toFixed(2)}M` : n >= 1_000 ? `${(n / 1_000).toFixed(1)}K` : String(n);
@@ -43,14 +47,23 @@ export function LandmarkPanel({
   onClose,
   topOffset = 170,
   bottomOffset = 56,
+  side = "right",
 }: {
   landmark: Landmark;
   onClose: () => void;
   topOffset?: number;
   bottomOffset?: number;
+  side?: "left" | "right";
 }) {
   const [tab, setTab] = useState<"spend" | "ratings">("spend");
-  const [imgError, setImgError] = useState(false);
+  const [reviewPage, setReviewPage] = useState(0);
+
+  const reviews = useMemo(() => getReviews(landmark), [landmark.id]);
+  const reviewPages = Math.ceil(reviews.length / REVIEWS_PER_PAGE);
+  const pageReviews = reviews.slice(reviewPage * REVIEWS_PER_PAGE, reviewPage * REVIEWS_PER_PAGE + REVIEWS_PER_PAGE);
+
+  // reset to first page when a different landmark is opened
+  useEffect(() => { setReviewPage(0); }, [landmark.id]);
 
   const payData = Object.entries(landmark.paymentBreakdown)
     .map(([name, pct]) => ({ name, pct }))
@@ -62,34 +75,27 @@ export function LandmarkPanel({
   return (
     <aside
       className="glass-panel pointer-events-auto flex flex-col overflow-hidden"
-      style={{ position: "absolute", top: topOffset, right: 20, bottom: bottomOffset + 8, width: 320, zIndex: 20, transition: "top 0.3s ease, bottom 0.3s ease" }}
+      style={{ position: "absolute", top: topOffset, [side]: 20, bottom: bottomOffset + 8, width: 320, zIndex: 20, transition: "top 0.3s ease, bottom 0.3s ease" }}
     >
-      {/* landmark image */}
-      <div className="relative h-44 shrink-0 overflow-hidden bg-gray-900">
-        {!imgError ? (
-          <img
-            src={landmark.image}
-            alt={landmark.name}
-            className="h-full w-full object-cover"
-            onError={() => setImgError(true)}
-          />
-        ) : (
-          <div
-            className="flex h-full items-center justify-center text-5xl"
-            style={{ background: "linear-gradient(135deg, #1e3a5f, #0d1117)" }}
-          >
-            🏙
-          </div>
-        )}
-        <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent" />
+      {/* header */}
+      <div className="relative shrink-0 border-b border-white/10 p-3.5 pr-10">
         <button
           onClick={onClose}
-          className="absolute right-3 top-3 flex h-7 w-7 items-center justify-center rounded-full bg-black/50 text-sm text-white hover:bg-black/80"
+          className="absolute right-3 top-3 flex h-7 w-7 items-center justify-center rounded-full bg-white/10 text-sm text-gray-300 hover:bg-white/20 hover:text-white"
           aria-label="Close"
         >✕</button>
-        <div className="absolute bottom-3 left-3 right-10">
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-gray-300">{landmark.cluster}</div>
-          <h2 className="text-lg font-bold leading-tight text-white">{landmark.name}</h2>
+        <div className="text-[10px] font-semibold uppercase tracking-wider text-gray-400">{landmark.cluster}</div>
+        <h2 className="text-lg font-bold leading-tight text-white">{landmark.name}</h2>
+        <div className="mt-1.5 flex flex-wrap gap-1">
+          {getLandmarkCategories(landmark).map((c) => (
+            <span
+              key={c}
+              className="rounded px-1.5 py-px text-[9px] font-semibold"
+              style={{ background: `${CATEGORY_COLORS[c] ?? "#607D8B"}cc`, color: "#0d1117" }}
+            >
+              {c}
+            </span>
+          ))}
         </div>
       </div>
 
@@ -100,7 +106,7 @@ export function LandmarkPanel({
             key={t}
             onClick={() => setTab(t)}
             className={`flex-1 py-2 text-[11px] font-semibold uppercase tracking-wider transition-colors ${
-              tab === t ? "border-b-2 border-blue-400 text-blue-400" : "text-gray-500 hover:text-gray-300"
+              tab === t ? "border-b-2 border-[#00D4AA] text-[#00D4AA]" : "text-gray-500 hover:text-gray-300"
             }`}
           >
             {t === "spend" ? "Spend Details" : "Venue Ratings"}
@@ -207,6 +213,53 @@ export function LandmarkPanel({
               </p>
             </div>
 
+            {/* User reviews — 3 per page */}
+            <div className="mt-3 border-b border-white/10 pb-3">
+              <div className="mb-2 flex items-center justify-between">
+                <h4 className="text-[10px] font-semibold uppercase tracking-wider text-gray-400">User Reviews</h4>
+                <span className="text-[10px] text-gray-500">Page {reviewPage + 1} of {reviewPages}</span>
+              </div>
+              <div className="space-y-2.5">
+                {pageReviews.map((r, i) => (
+                  <div key={reviewPage * REVIEWS_PER_PAGE + i} className="rounded-lg border border-white/10 bg-white/5 p-2.5">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-base">{r.flag}</span>
+                        <span className="text-[12px] font-semibold text-gray-200">{r.author}</span>
+                      </div>
+                      <span className="text-[10px] text-gray-500">{r.date}</span>
+                    </div>
+                    <div className="mt-0.5 text-[11px] leading-none text-amber-400">
+                      {"★".repeat(r.rating)}<span className="text-gray-600">{"★".repeat(5 - r.rating)}</span>
+                    </div>
+                    <p className="mt-1 text-[11px] leading-snug text-gray-300">{r.text}</p>
+                  </div>
+                ))}
+              </div>
+              <div className="mt-2.5 flex items-center justify-between">
+                <button
+                  onClick={() => setReviewPage((p) => Math.max(0, p - 1))}
+                  disabled={reviewPage === 0}
+                  className="rounded-md border border-white/10 bg-white/5 px-3 py-1 text-[11px] text-gray-200 enabled:hover:bg-white/10 disabled:opacity-40"
+                >‹ Prev</button>
+                <div className="flex gap-1">
+                  {Array.from({ length: reviewPages }).map((_, p) => (
+                    <button
+                      key={p}
+                      onClick={() => setReviewPage(p)}
+                      className={`h-1.5 w-1.5 rounded-full transition-colors ${p === reviewPage ? "bg-[#00D4AA]" : "bg-white/20 hover:bg-white/40"}`}
+                      aria-label={`Go to review page ${p + 1}`}
+                    />
+                  ))}
+                </div>
+                <button
+                  onClick={() => setReviewPage((p) => Math.min(reviewPages - 1, p + 1))}
+                  disabled={reviewPage >= reviewPages - 1}
+                  className="rounded-md border border-white/10 bg-white/5 px-3 py-1 text-[11px] text-gray-200 enabled:hover:bg-white/10 disabled:opacity-40"
+                >Next ›</button>
+              </div>
+            </div>
+
             {/* Most visited by */}
             <div className="mt-3 border-b border-white/10 pb-3">
               <h4 className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-gray-400">
@@ -234,7 +287,7 @@ export function LandmarkPanel({
                   <span className="w-24 truncate text-gray-300">{n.country}</span>
                   <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/10">
                     <div
-                      className="h-full rounded-full bg-blue-500"
+                      className="h-full rounded-full bg-[#00D4AA]"
                       style={{ width: `${n.pct * 3}%` }}
                     />
                   </div>

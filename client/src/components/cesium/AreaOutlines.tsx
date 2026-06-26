@@ -48,6 +48,7 @@ function pip(lng: number, lat: number, ring: Ring): boolean {
 export function AreaOutlines({ viewer }: { viewer: any }) {
   const activeCluster = useVenueStore((s) => s.activeCluster);
   const setActiveCluster = useVenueStore((s) => s.setActiveCluster);
+  const phase = useVenueStore((s) => s.phase);
   const fillAlpha = useDebugStore((s) => s.fillAlpha);
   const overlayHeight = useDebugStore((s) => s.overlayHeight);
   const drawnPolygons = useDebugStore((s) => s.drawnPolygons);
@@ -58,6 +59,7 @@ export function AreaOutlines({ viewer }: { viewer: any }) {
   const entitiesRef = useRef<Map<string, { area: any; label: any }>>(new Map());
   const drawPreviewRef = useRef<{ line: any; dots: any[] }>({ line: null, dots: [] });
   const handlerRef = useRef<any>(null);
+  const pointerLeaveRef = useRef<((e: any) => void) | null>(null);
   const ringsRef = useRef<Ring[]>(CLUSTER_AREAS.map((a) => a.fallback));
   const [rings, setRings] = useState<Ring[]>(CLUSTER_AREAS.map((a) => a.fallback));
 
@@ -101,11 +103,16 @@ export function AreaOutlines({ viewer }: { viewer: any }) {
     }
     entities.clear();
     handlerRef.current?.destroy();
+    if (pointerLeaveRef.current && !viewer.isDestroyed()) {
+      viewer.scene.canvas.removeEventListener("pointerleave", pointerLeaveRef.current);
+      pointerLeaveRef.current = null;
+    }
 
     // Newly built entities must respect the current cluster state — this
     // effect re-runs on any render (effectiveRings is a fresh array), e.g.
     // when the KPI row toggles, so default-true show would resurface outlines.
-    const initialShow = !useVenueStore.getState().activeCluster;
+    const vs = useVenueStore.getState();
+    const initialShow = vs.phase === "aerial" && !vs.activeCluster;
 
     for (let i = 0; i < CLUSTER_AREAS.length; i++) {
       const def = CLUSTER_AREAS[i];
@@ -148,11 +155,14 @@ export function AreaOutlines({ viewer }: { viewer: any }) {
         show: initialShow,
         label: def.hideLabel ? undefined : {
           text: def.displayName,
-          font: "700 14px ui-sans-serif, system-ui",
+          // Match the chart titles' font (Poppins, bold). No background pill —
+          // a subtle dark outline keeps it legible over imagery.
+          font: "700 15px 'Poppins', system-ui, sans-serif",
           fillColor: C.Color.WHITE,
-          showBackground: true,
-          backgroundColor: C.Color.fromCssColorString("#0d1117").withAlpha(0.82),
-          backgroundPadding: new C.Cartesian2(12, 7),
+          style: C.LabelStyle.FILL_AND_OUTLINE,
+          outlineColor: C.Color.fromCssColorString("#0d1117").withAlpha(0.9),
+          outlineWidth: 4,
+          showBackground: false,
           show: true,
           disableDepthTestDistance: Number.POSITIVE_INFINITY,
         },
@@ -182,13 +192,23 @@ export function AreaOutlines({ viewer }: { viewer: any }) {
 
     let hovered: string | null = null;
     const setHover = (displayName: string | null) => {
+      // Keep the store's hoveredCluster in sync FIRST, before the closure-based
+      // early-return below. The effect can rebuild (resetting `hovered` to null)
+      // while the store still holds the last cluster — gating the store update
+      // on the local `hovered` would then leave a stale tooltip that never clears.
+      const clusterName = displayName
+        ? CLUSTER_AREAS.find((a) => a.displayName === displayName)?.cluster ?? null
+        : null;
+      if (useVenueStore.getState().hoveredCluster !== clusterName) {
+        useVenueStore.getState().setHoveredCluster(clusterName);
+      }
       if (hovered === displayName) return;
       if (hovered) {
         const prev = entities.get(hovered);
         if (prev) {
           const col = prev.area._zoneColor;
           prev.area.polygon.material = col.withAlpha(fillAlpha);
-          prev.label.label.backgroundColor = C.Color.fromCssColorString("#0d1117").withAlpha(0.82);
+          if (prev.label.label) prev.label.label.fillColor = C.Color.WHITE;
         }
       }
       hovered = displayName;
@@ -197,7 +217,7 @@ export function AreaOutlines({ viewer }: { viewer: any }) {
         if (cur) {
           const col = cur.area._zoneColor;
           cur.area.polygon.material = col.withAlpha(0.30);
-          cur.label.label.backgroundColor = col.withAlpha(0.9);
+          if (cur.label.label) cur.label.label.fillColor = col;
         }
       }
       viewer.scene.canvas.style.cursor = displayName ? "pointer" : "default";
@@ -206,11 +226,18 @@ export function AreaOutlines({ viewer }: { viewer: any }) {
     const handler = new C.ScreenSpaceEventHandler(viewer.scene.canvas);
 
     handler.setInputAction((e: any) => {
-      if (useVenueStore.getState().activeCluster) return;
+      if (useVenueStore.getState().activeCluster) { setHover(null); return; }
       if (useDebugStore.getState().drawingZone) return;
       const hit = hitTest(e.endPosition);
       setHover(hit?.displayName ?? null);
     }, C.ScreenSpaceEventType.MOUSE_MOVE);
+
+    // Clear the hover (and its tooltip) when the pointer leaves the canvas
+    // entirely — Cesium's MOUSE_MOVE doesn't fire once the cursor is over a
+    // UI panel or off-window, so the tooltip would otherwise stick.
+    const onPointerLeave = () => setHover(null);
+    viewer.scene.canvas.addEventListener("pointerleave", onPointerLeave);
+    pointerLeaveRef.current = onPointerLeave;
 
     handler.setInputAction((e: any) => {
       const { drawingZone: dz } = useDebugStore.getState();
@@ -293,20 +320,26 @@ export function AreaOutlines({ viewer }: { viewer: any }) {
     };
   }, [viewer, drawingZone, drawingPoints, overlayHeight]);
 
-  // Show / hide on cluster activation
+  // Show / hide on cluster activation and scene phase. Outlines only
+  // appear in the aerial view with no cluster selected (hidden on the globe).
   useEffect(() => {
+    const show = phase === "aerial" && !activeCluster;
     for (const { area, label } of entitiesRef.current.values()) {
-      area.show = !activeCluster;
-      label.show = !activeCluster;
+      area.show = show;
+      label.show = show;
     }
     viewer?.scene.requestRender?.();
-  }, [viewer, activeCluster]);
+  }, [viewer, activeCluster, phase]);
 
   // Cleanup
   useEffect(() => {
     return () => {
       handlerRef.current?.destroy();
       if (viewer && !viewer.isDestroyed()) {
+        if (pointerLeaveRef.current) {
+          viewer.scene.canvas.removeEventListener("pointerleave", pointerLeaveRef.current);
+          pointerLeaveRef.current = null;
+        }
         for (const { area, label } of entitiesRef.current.values()) {
           viewer.entities.remove(area);
           viewer.entities.remove(label);

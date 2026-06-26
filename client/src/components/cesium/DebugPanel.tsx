@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useDebugStore, type ClusterCam } from "../../store/debugStore";
-import { flyToCluster } from "../../hooks/useCesiumViewer";
+import { useUIStore, LAYOUTS } from "../../store/uiStore";
+import { flyToCluster } from "../../cesium/cameraControl";
 import { CLUSTER_AREAS } from "../../types";
 
 interface Telemetry {
@@ -91,6 +92,10 @@ const IMAGERY_OPTIONS: { key: ImageryMode; label: string }[] = [
 
 export function DebugPanel({ viewer }: { viewer: any }) {
   const [open, setOpen] = useState(false);
+  const glassOpacity = useUIStore((s) => s.glassOpacity);
+  const setGlassOpacity = useUIStore((s) => s.setGlassOpacity);
+  const layout = useUIStore((s) => s.layout);
+  const setLayout = useUIStore((s) => s.setLayout);
   const [telemetry, setTelemetry] = useState<Telemetry | null>(null);
   const [cursor, setCursor] = useState<{ lat: number; lng: number; terrainH: number } | null>(null);
   const [copied, setCopied] = useState(false);
@@ -228,7 +233,7 @@ export function DebugPanel({ viewer }: { viewer: any }) {
   const flyCluster = (cluster: string) => {
     if (!viewer) return;
     const cam = useDebugStore.getState().clusterCameras[cluster];
-    if (cam) flyToCluster(viewer, cam.lng, cam.lat, cam.altitude, cam.heading);
+    if (cam) flyToCluster(cam.lng, cam.lat, cam.altitude, cam.heading, cam.pitch, true);
   };
 
   const copyCamera = () => {
@@ -242,7 +247,7 @@ export function DebugPanel({ viewer }: { viewer: any }) {
   };
 
   const panelStyle: React.CSSProperties = {
-    position: "fixed", bottom: 64, left: 12,
+    position: "fixed", top: 52, right: 12,
     width: 324,
     maxHeight: "calc(100vh - 80px)",
     overflowY: "auto",
@@ -259,11 +264,11 @@ export function DebugPanel({ viewer }: { viewer: any }) {
 
   return (
     <>
-      {/* Toggle button — bottom left */}
+      {/* Toggle button — top right */}
       <button
         onClick={() => setOpen((o) => !o)}
         style={{
-          position: "fixed", bottom: 20, left: 12,
+          position: "fixed", top: 14, right: 12,
           zIndex: 301,
           background: "#0d1117e8",
           border: "1px solid #1e293b",
@@ -282,6 +287,42 @@ export function DebugPanel({ viewer }: { viewer: any }) {
 
       {open && (
         <div style={panelStyle}>
+          {/* UI Appearance */}
+          <Section title="UI Appearance">
+            <Row label="Opacity">
+              <input
+                type="range" min={0.1} max={1} step={0.02}
+                value={glassOpacity}
+                onChange={(e) => setGlassOpacity(Number(e.target.value))}
+                style={{ flex: 1, accentColor: "#00d4aa" }}
+              />
+              <span style={{ width: 36, textAlign: "right", color: "#38bdf8", ...mono }}>
+                {Math.round(glassOpacity * 100)}%
+              </span>
+            </Row>
+            <div style={{ marginTop: 6 }}>
+              <span style={labelStyle}>Layout</span>
+              <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
+                {LAYOUTS.map((l) => (
+                  <button
+                    key={l.id}
+                    onClick={() => setLayout(l.id)}
+                    title={l.hint}
+                    style={{
+                      flex: 1, padding: "6px 0", borderRadius: 6, fontSize: 11, cursor: "pointer",
+                      border: `1px solid ${layout === l.id ? "#00d4aa" : "#334155"}`,
+                      background: layout === l.id ? "rgba(0,212,170,0.15)" : "#1e293b",
+                      color: layout === l.id ? "#00d4aa" : "#94a3b8",
+                      ...mono,
+                    }}
+                  >
+                    {l.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </Section>
+
           {/* Camera Position */}
           <Section title="Camera Position">
             <div style={{ background: "#0f172a", borderRadius: 6, padding: "8px 10px" }}>
@@ -359,9 +400,7 @@ export function DebugPanel({ viewer }: { viewer: any }) {
             </div>
             <button onClick={() => {
               if (!viewer) return;
-              const C = window.Cesium;
-              try { viewer.camera.lookAtTransform(C.Matrix4.IDENTITY); } catch {}
-              flyToCluster(viewer, overviewCam.lng, overviewCam.lat, overviewCam.altitude, overviewCam.heading, overviewCam.pitch, false);
+              flyToCluster(overviewCam.lng, overviewCam.lat, overviewCam.altitude, overviewCam.heading, overviewCam.pitch, false);
             }} style={{
               width: "100%", marginBottom: 10,
               padding: "5px 0", borderRadius: 5, fontSize: 11,
@@ -395,9 +434,14 @@ export function DebugPanel({ viewer }: { viewer: any }) {
               <NumInput value={landmarkHeadingDeg} min={-180} max={180}
                 onChange={(v) => setLandmarkCamOffset({ landmarkHeadingDeg: v })} />
             </Row>
-            <Row label="Dist ×">
-              <NumInput value={landmarkDistFactor} step={0.1} min={0.5} max={20}
-                onChange={(v) => setLandmarkCamOffset({ landmarkDistFactor: v })} />
+            {/* Zoom on landmark click — higher = farther out (less zoom) */}
+            <Row label="Zoom dist">
+              <input type="range" min={1} max={12} step={0.5} value={landmarkDistFactor}
+                onChange={(e) => setLandmarkCamOffset({ landmarkDistFactor: Number(e.target.value) })}
+                style={{ flex: 1, accentColor: "#00D4AA" }} />
+              <span style={{ fontSize: 11, color: "#94a3b8", width: 34, textAlign: "right" }}>
+                {landmarkDistFactor.toFixed(1)}×
+              </span>
             </Row>
           </Section>
 

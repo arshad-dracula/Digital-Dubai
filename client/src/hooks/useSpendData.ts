@@ -3,8 +3,9 @@ import { useFilterStore, filtersToQuery } from "../store/filterStore";
 import { useVenueStore } from "../store/venueStore";
 import type { AggregatedVenue, ClusterSummary, GlobalSummary } from "../types";
 import { MOCK_VENUES, applyFilters, getMockSummary, getMockClusters } from "../data/mockData";
+import type { FilterState } from "../types";
 
-function mockFallback(filters: { nationalities: string[]; categories: string[]; hour_min: number; hour_max: number }) {
+function mockFallback(filters: FilterState) {
   const venues = applyFilters(MOCK_VENUES, filters)
     .sort((a, b) => b.total_spend - a.total_spend);
   const clusters = getMockClusters(venues);

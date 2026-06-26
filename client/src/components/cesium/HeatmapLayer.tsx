@@ -27,12 +27,18 @@ const rampColor = (d: number): [number, number, number] => {
   return RAMP[RAMP.length - 1][1];
 };
 
+// Heat sheet sits just above the ground in the overview and is lifted to a
+// canopy height inside a cluster so it floats over the Gaussian-splat city
+// (an imagery drape only paints terrain — splat buildings would hide it).
+const HEAT_HEIGHT_AERIAL = 20;
+const HEAT_HEIGHT_CLUSTER = 220;
+
 /**
- * Spend heatmap draped over the scene. The 50×50 density grid is recalculated
+ * Spend heatmap rendered over the scene. The 50×50 density grid is recalculated
  * on every filter change (spend gaussian-splatted around each venue,
- * normalized 0–1), rendered through the color ramp to a canvas, and draped as
- * a single-tile imagery layer over the cluster extent — the canvas plays the
- * role of the CustomShader uniform array.
+ * normalized 0–1) and drawn through the color ramp to a canvas. The canvas is
+ * applied as an image material on an elevated rectangle entity so it reads as
+ * a translucent heat canopy over both terrain and the 3D splat tilesets.
  */
 export function HeatmapLayer({ viewer }: { viewer: any }) {
   const venues = useVenueStore((s) => s.venues);
@@ -85,27 +91,32 @@ export function HeatmapLayer({ viewer }: { viewer: any }) {
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(small, 0, 0, canvas.width, canvas.height);
 
-    // swap the draped imagery layer
+    // swap the heat-canopy rectangle entity
     if (layerRef.current) {
-      viewer.imageryLayers.remove(layerRef.current, true);
+      viewer.entities.remove(layerRef.current);
       layerRef.current = null;
     }
     if (visible && venues.length) {
-      const provider = new C.SingleTileImageryProvider({
-        url: canvas.toDataURL(),
-        rectangle: C.Rectangle.fromDegrees(BBOX.west, BBOX.south, BBOX.east, BBOX.north),
-        tileWidth: canvas.width,
-        tileHeight: canvas.height,
+      const height = activeCluster ? HEAT_HEIGHT_CLUSTER : HEAT_HEIGHT_AERIAL;
+      layerRef.current = viewer.entities.add({
+        rectangle: {
+          coordinates: C.Rectangle.fromDegrees(BBOX.west, BBOX.south, BBOX.east, BBOX.north),
+          height,
+          material: new C.ImageMaterialProperty({
+            image: canvas.toDataURL(),
+            transparent: true,
+            color: C.Color.WHITE.withAlpha(0.62),
+          }),
+        },
       });
-      layerRef.current = viewer.imageryLayers.addImageryProvider(provider);
-      layerRef.current.alpha = 0.65;
+      viewer.scene.requestRender?.();
     }
   }, [viewer, venues, visible, activeCluster]);
 
   useEffect(() => {
     return () => {
       if (viewer && !viewer.isDestroyed() && layerRef.current) {
-        viewer.imageryLayers.remove(layerRef.current, true);
+        viewer.entities.remove(layerRef.current);
         layerRef.current = null;
       }
     };

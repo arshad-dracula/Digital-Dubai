@@ -193,11 +193,58 @@ export function getMockClusters(venues: AggregatedVenue[]) {
   });
 }
 
+// ── Temporal model ──────────────────────────────────────────────────────
+// The mock totals represent a ~30-day reference month. A selected period
+// (weekday/weekend mode and/or a date range) scales every venue's spend by
+// the share of that reference the period covers. UAE leisure weekend is taken
+// as Fri/Sat/Sun (busier) vs Mon–Thu weekdays.
+const WEEKDAY_W = 1.0;
+const WEEKEND_W = 1.5;
+const REF_DAYS = 30;
+// Σ daily weights across a representative 30-day month (4 weekdays + 3 weekend
+// days per week): (4·1.0 + 3·1.5)/7 · 30.
+const REF_SUM = ((4 * WEEKDAY_W + 3 * WEEKEND_W) / 7) * REF_DAYS;
+
+const isWeekendDay = (d: Date) => {
+  const k = d.getDay(); // 0 Sun … 6 Sat
+  return k === 5 || k === 6 || k === 0; // Fri, Sat, Sun
+};
+
+export function temporalFraction(
+  dayMode: "all" | "weekday" | "weekend" = "all",
+  dateStart?: string | null,
+  dateEnd?: string | null,
+): number {
+  // No explicit range → use the day-type share of the reference month.
+  if (!dateStart && !dateEnd) {
+    if (dayMode === "weekday") return (4 * WEEKDAY_W * (REF_DAYS / 7)) / REF_SUM;
+    if (dayMode === "weekend") return (3 * WEEKEND_W * (REF_DAYS / 7)) / REF_SUM;
+    return 1;
+  }
+  // Explicit range → enumerate days (capped) and sum matching weights.
+  let start = new Date(dateStart ?? (dateEnd as string));
+  let end = new Date(dateEnd ?? (dateStart as string));
+  if (start > end) [start, end] = [end, start];
+  let sum = 0;
+  const cur = new Date(start);
+  for (let i = 0; i <= 400 && cur <= end; i++) {
+    const we = isWeekendDay(cur);
+    const include = dayMode === "all" || (dayMode === "weekend" ? we : !we);
+    if (include) sum += we ? WEEKEND_W : WEEKDAY_W;
+    cur.setDate(cur.getDate() + 1);
+  }
+  return sum / REF_SUM;
+}
+
 /** Client-side filter application for mock data (mirrors server logic). */
 export function applyFilters(
   venues: AggregatedVenue[],
-  filters: { nationalities: string[]; categories: string[]; hour_min: number; hour_max: number }
+  filters: {
+    nationalities: string[]; categories: string[]; hour_min: number; hour_max: number;
+    day_mode?: "all" | "weekday" | "weekend"; date_start?: string | null; date_end?: string | null;
+  }
 ): AggregatedVenue[] {
+  const timeFraction = temporalFraction(filters.day_mode, filters.date_start, filters.date_end);
   return venues
     .map((v) => {
       // hour slice: re-sum spend/count for the chosen window
@@ -220,11 +267,11 @@ export function applyFilters(
       // category filter
       if (filters.categories.length && !filters.categories.includes(v.top_category)) return null;
 
-      const scaleFactor = hourFraction * natFraction;
+      const scaleFactor = hourFraction * natFraction * timeFraction;
       return {
         ...v,
         nationality_breakdown: Object.fromEntries(
-          Object.entries(natBreakdown).map(([k, val]) => [k, Math.round(val * hourFraction)])
+          Object.entries(natBreakdown).map(([k, val]) => [k, Math.round(val * hourFraction * timeFraction)])
         ),
         category_breakdown: Object.fromEntries(
           Object.entries(v.category_breakdown).map(([k, val]) => [k, Math.round(val * scaleFactor)])
@@ -232,7 +279,7 @@ export function applyFilters(
         total_spend: Math.round(v.total_spend * scaleFactor),
         tx_count: Math.round(v.tx_count * scaleFactor),
         hourly_spend: v.hourly_spend.map((s, i) =>
-          i >= filters.hour_min && i <= filters.hour_max ? s : 0
+          i >= filters.hour_min && i <= filters.hour_max ? Math.round(s * timeFraction) : 0
         ),
       };
     })

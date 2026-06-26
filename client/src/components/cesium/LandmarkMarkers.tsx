@@ -2,13 +2,16 @@ import { useEffect, useRef } from "react";
 import { useVenueStore } from "../../store/venueStore";
 import { useFilterStore } from "../../store/filterStore";
 import { useDebugStore } from "../../store/debugStore";
+import { setOrbitPivot, clearOrbitPivot, flyToCluster } from "../../cesium/cameraControl";
 import { CATEGORY_COLORS } from "../../types";
-import { LANDMARKS } from "../../data/landmarks";
+import { LANDMARKS, CATEGORY_ICONS, getLandmarkCategories } from "../../data/landmarks";
 
 const fmtK = (n: number) =>
   n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : `${(n / 1_000).toFixed(0)}K`;
 
-function makePinSvg(color: string): string {
+// Teardrop pin with the category emoji icon on a white disc, color-coded by
+// the venue's primary category.
+function makePinSvg(color: string, icon: string): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="56" viewBox="0 0 40 56">
     <defs>
       <filter id="s" x="-30%" y="-30%" width="160%" height="160%">
@@ -19,17 +22,18 @@ function makePinSvg(color: string): string {
       <circle cx="20" cy="18" r="16" fill="${color}" stroke="white" stroke-width="2.5"/>
       <path d="M12,30 Q11,34 20,52 Q29,34 28,30 Q24.5,33 20,33.5 Q15.5,33 12,30Z" fill="${color}"/>
     </g>
-    <circle cx="20" cy="18" r="7" fill="rgba(255,255,255,0.25)"/>
-    <circle cx="20" cy="18" r="4" fill="white" opacity="0.9"/>
+    <circle cx="20" cy="18" r="11" fill="white" opacity="0.95"/>
+    <text x="20" y="19" font-size="14" text-anchor="middle" dominant-baseline="central">${icon}</text>
   </svg>`;
 }
 
 const PIN_CACHE = new Map<string, string>();
-function getPinUrl(color: string): string {
-  if (!PIN_CACHE.has(color)) {
-    PIN_CACHE.set(color, `data:image/svg+xml,${encodeURIComponent(makePinSvg(color))}`);
+function getPinUrl(color: string, icon: string): string {
+  const key = `${color}|${icon}`;
+  if (!PIN_CACHE.has(key)) {
+    PIN_CACHE.set(key, `data:image/svg+xml,${encodeURIComponent(makePinSvg(color, icon))}`);
   }
-  return PIN_CACHE.get(color)!;
+  return PIN_CACHE.get(key)!;
 }
 
 const CATEGORY_COLORS_MAP: Record<string, string> = {
@@ -47,10 +51,54 @@ const MIN_PIN_ALT = 30;
 
 export function LandmarkMarkers({ viewer }: { viewer: any }) {
   const activeCluster = useVenueStore((s) => s.activeCluster);
+  const activeLandmark = useVenueStore((s) => s.activeLandmark);
+  const phase = useVenueStore((s) => s.phase);
   const setActiveLandmark = useVenueStore((s) => s.setActiveLandmark);
+  const clusterCameras = useDebugStore((s) => s.clusterCameras);
   const visible = useFilterStore((s) => s.layers.flags);
+  const categoryFilter = useFilterStore((s) => s.filters.categories);
   const billboardsRef = useRef<any>(null);
   const labelsRef = useRef<any>(null);
+  const prevLandmarkRef = useRef<typeof activeLandmark>(null);
+
+  // Fly to a clicked landmark — frame it, then pivot the camera around the pin
+  // so left-drag orbits it. Shared by both pin clicks and left-panel clicks
+  // (both just set activeLandmark; this effect performs the flight).
+  useEffect(() => {
+    const had = prevLandmarkRef.current;
+    prevLandmarkRef.current = activeLandmark;
+    if (phase !== "aerial" || !viewer || viewer.isDestroyed()) return;
+    const C = window.Cesium;
+
+    // landmark selected (and changed) → zoom in to it
+    if (activeLandmark && had?.id !== activeLandmark.id) {
+      const lm = activeLandmark;
+      const { landmarkPitchDeg, landmarkHeadingDeg, landmarkDistFactor } = useDebugStore.getState();
+      const center = C.Cartesian3.fromDegrees(lm.lng, lm.lat, lm.heightM * 0.5);
+      const hpr = new C.HeadingPitchRange(
+        C.Math.toRadians(landmarkHeadingDeg),
+        C.Math.toRadians(landmarkPitchDeg),
+        landmarkDistFactor * Math.max(lm.heightM, 100)
+      );
+      clearOrbitPivot();
+      const pinPivot = C.Cartesian3.fromDegrees(lm.lng, lm.lat, 0);
+      viewer.camera.flyToBoundingSphere(
+        new C.BoundingSphere(center, Math.max(lm.heightM * 1.5, 150)),
+        {
+          duration: 1.8,
+          offset: hpr,
+          complete: () => { if (!viewer.isDestroyed()) setOrbitPivot(pinPivot); },
+        }
+      );
+      return;
+    }
+
+    // landmark panel closed (→ null) while a cluster is active: fly back out
+    if (had && !activeLandmark && activeCluster) {
+      const cam = clusterCameras[activeCluster];
+      if (cam) flyToCluster(cam.lng, cam.lat, cam.altitude, cam.heading ?? 0, cam.pitch ?? -55);
+    }
+  }, [activeLandmark, activeCluster, phase, clusterCameras, viewer]);
 
   useEffect(() => {
     if (!viewer) return;
@@ -66,27 +114,9 @@ export function LandmarkMarkers({ viewer }: { viewer: any }) {
     handler.setInputAction((movement: any) => {
       const picked = viewer.scene.pick(movement.position);
       const lm = picked?.id?._landmark;
-      if (lm) {
-        setActiveLandmark(lm);
-        const { landmarkPitchDeg, landmarkHeadingDeg, landmarkDistFactor } = useDebugStore.getState();
-        const center = C.Cartesian3.fromDegrees(lm.lng, lm.lat, lm.heightM * 0.5);
-        const hpr = new C.HeadingPitchRange(
-          C.Math.toRadians(landmarkHeadingDeg),
-          C.Math.toRadians(landmarkPitchDeg),
-          landmarkDistFactor * Math.max(lm.heightM, 100)
-        );
-        viewer.camera.flyToBoundingSphere(
-          new C.BoundingSphere(center, Math.max(lm.heightM * 1.5, 150)),
-          {
-            duration: 1.8,
-            offset: hpr,
-            complete: () => {
-              if (viewer.isDestroyed()) return;
-              viewer.camera.lookAt(center, hpr);
-            },
-          }
-        );
-      }
+      // Just select — the activeLandmark effect performs the fly-to so pin
+      // clicks and left-panel clicks share identical zoom behaviour.
+      if (lm) setActiveLandmark(lm);
     }, C.ScreenSpaceEventType.LEFT_CLICK);
 
     // hover cursor
@@ -114,8 +144,15 @@ export function LandmarkMarkers({ viewer }: { viewer: any }) {
     bb.removeAll();
     lbl.removeAll();
 
+    // Filter pins to the active cluster and the selected category filter
+    // (a venue shows if ANY of its categories is selected; empty = all).
     const shown = activeCluster
-      ? LANDMARKS.filter((l) => l.cluster === activeCluster)
+      ? LANDMARKS.filter(
+          (l) =>
+            l.cluster === activeCluster &&
+            (categoryFilter.length === 0 ||
+              getLandmarkCategories(l).some((c) => categoryFilter.includes(c)))
+        )
       : [];
 
     const shouldShow = visible && shown.length > 0;
@@ -130,13 +167,14 @@ export function LandmarkMarkers({ viewer }: { viewer: any }) {
       for (let i = 0; i < shown.length; i++) {
         const lm = shown[i];
         const color = CATEGORY_COLORS_MAP[lm.category] ?? "#607D8B";
+        const icon = CATEGORY_ICONS[lm.category] ?? "📍";
         const terrainH = terrainHeights[i] ?? 0;
         const alt = terrainH + Math.max(lm.heightM + 15, MIN_PIN_ALT);
         const pos = C.Cartesian3.fromDegrees(lm.lng, lm.lat, alt);
 
         bb.add({
           position: pos,
-          image: getPinUrl(color),
+          image: getPinUrl(color, icon),
           width: 40,
           height: 56,
           verticalOrigin: C.VerticalOrigin.BOTTOM,
@@ -186,7 +224,7 @@ export function LandmarkMarkers({ viewer }: { viewer: any }) {
       .catch(() => {
         addPins(shown.map(() => 0));
       });
-  }, [viewer, activeCluster, visible]);
+  }, [viewer, activeCluster, visible, categoryFilter]);
 
   return null;
 }

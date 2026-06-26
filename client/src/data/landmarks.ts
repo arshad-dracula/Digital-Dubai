@@ -29,7 +29,49 @@ export const CATEGORY_ICONS: Record<string, string> = {
   Restaurants: "🍽",
   Transport: "🚉",
   Entertainment: "🎭",
+  Pharmacies: "💊",
 };
+
+/**
+ * Real-world secondary categories for venues that span several types. The
+ * `category` field stays the primary; this enriches both category filtering
+ * (a venue matches if ANY of its categories is selected) and the UI chips.
+ * Researched per venue — e.g. The Dubai Mall is shopping + dining + the
+ * aquarium/ice-rink attractions + entertainment.
+ */
+const EXTRA_CATEGORIES: Record<string, string[]> = {
+  "burj-khalifa": ["Attractions", "Restaurants", "Hotels"],            // At.mosphere dining, Armani Hotel
+  "dubai-mall": ["Shopping", "Restaurants", "Attractions", "Entertainment"], // aquarium, ice rink, dining
+  "dubai-fountain": ["Attractions", "Entertainment"],
+  "address-downtown": ["Hotels", "Restaurants"],
+  "souk-al-bahar": ["Shopping", "Restaurants"],
+  "jbr-walk": ["Entertainment", "Restaurants", "Shopping"],
+  "marina-mall": ["Shopping", "Restaurants"],
+  "ain-dubai": ["Attractions", "Entertainment"],
+  "address-marina": ["Hotels", "Restaurants"],
+  "pier-7": ["Restaurants", "Entertainment"],
+  "jw-marriott-marquis": ["Hotels", "Restaurants"],
+  "the-opus": ["Hotels", "Restaurants", "Attractions"],
+  "bay-avenue-mall": ["Shopping", "Restaurants"],
+  "wafi-mall": ["Shopping", "Restaurants", "Entertainment"],
+  "raffles-dubai": ["Hotels", "Restaurants"],
+  "conrad-dubai": ["Hotels", "Restaurants"],
+  "dwtc": ["Attractions", "Hotels", "Restaurants"],
+  "media-one-hotel": ["Hotels", "Restaurants"],
+  "radisson-blu-media-city": ["Hotels", "Restaurants"],
+  "du-arena": ["Entertainment", "Attractions"],
+  "burjuman-mall": ["Shopping", "Restaurants"],
+  "creek-park": ["Entertainment", "Attractions"],
+  "knowledge-village-cafe": ["Restaurants"],
+  "jlt-park": ["Restaurants", "Entertainment"],
+};
+
+/** Full category list for a landmark (primary first), de-duplicated. */
+export function getLandmarkCategories(lm: Landmark): string[] {
+  const extra = EXTRA_CATEGORIES[lm.id];
+  if (!extra) return [lm.category];
+  return [lm.category, ...extra.filter((c) => c !== lm.category)];
+}
 
 export const LANDMARKS: Landmark[] = [
   // ── Downtown Dubai ──────────────────────────────────────────────────────────

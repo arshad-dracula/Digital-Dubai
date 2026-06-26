@@ -1,3 +1,5 @@
+export type DayMode = "all" | "weekday" | "weekend";
+
 export interface FilterState {
   nationalities: string[]; // empty = all
   categories: string[]; // empty = all
@@ -5,6 +7,9 @@ export interface FilterState {
   hour_min: number; // 0
   hour_max: number; // 23
   sort_by: "total_spend" | "tx_count";
+  day_mode: DayMode; // all | weekday | weekend
+  date_start: string | null; // ISO yyyy-mm-dd, null = full reference period
+  date_end: string | null;
 }
 
 export interface AggregatedVenue {

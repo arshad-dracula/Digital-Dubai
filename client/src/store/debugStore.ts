@@ -59,7 +59,9 @@ export const useDebugStore = create<DebugStore>((set) => ({
   overviewCam: { lng: 55.20, lat: 24.92, altitude: 38000, heading: 0, pitch: -60 },
   landmarkPitchDeg: -30,
   landmarkHeadingDeg: 20,
-  landmarkDistFactor: 3,
+  // Camera distance from a landmark = factor × max(heightM, 100). Higher =
+  // less zoom. Bumped from 3 so landmark clicks don't slam in too close.
+  landmarkDistFactor: 5,
   terrainMode: "world",
   imageryMode: "default",
   overlayHeight: 50,
