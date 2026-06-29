@@ -1,8 +1,13 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useVenueStore } from "../../store/venueStore";
 import { useFilterStore } from "../../store/filterStore";
 import { useDebugStore } from "../../store/debugStore";
 import { clearOrbitPivot, flyToCluster, setOrbitPivot } from "../../cesium/cameraControl";
+import {
+  pinOffsetAboveRoof,
+  roofHeightMeters,
+  sampleLandmarkPinAltitudes,
+} from "../../cesium/landmarkHeight";
 import { CATEGORY_COLORS } from "../../types";
 import { LANDMARKS, getLandmarkCategories } from "../../data/landmarks";
 
@@ -45,12 +50,10 @@ const CATEGORY_COLORS_MAP: Record<string, string> = {
  * category with the name and spend shown in stacked label pills. Clicking
  * a pin opens the LandmarkPanel on the right.
  */
-// Minimum display altitude so low-rise POIs still show pins above terrain
-const MIN_PIN_ALT = 30;
-
 export function LandmarkMarkers({ viewer }: { viewer: any }) {
   const activeCluster = useVenueStore((s) => s.activeCluster);
   const activeLandmark = useVenueStore((s) => s.activeLandmark);
+  const hoveredLandmark = useVenueStore((s) => s.hoveredLandmark);
   const phase = useVenueStore((s) => s.phase);
   const setActiveLandmark = useVenueStore((s) => s.setActiveLandmark);
   const clusterCameras = useDebugStore((s) => s.clusterCameras);
@@ -59,6 +62,9 @@ export function LandmarkMarkers({ viewer }: { viewer: any }) {
   const billboardsRef = useRef<any>(null);
   const labelsRef = useRef<any>(null);
   const prevLandmarkRef = useRef<typeof activeLandmark>(null);
+  const pinAltitudesRef = useRef<number[]>([]);
+  const shownLandmarksRef = useRef<typeof LANDMARKS>([]);
+  const [altReady, setAltReady] = useState(0);
 
   // Fly to a clicked landmark — frame it, then pivot the camera around the pin
   // so left-drag orbits it. Shared by both pin clicks and left-panel clicks
@@ -73,15 +79,16 @@ export function LandmarkMarkers({ viewer }: { viewer: any }) {
     if (activeLandmark && had?.id !== activeLandmark.id) {
       const lm = activeLandmark;
       const { landmarkPitchDeg, landmarkHeadingDeg, landmarkDistFactor } = useDebugStore.getState();
-      const center = C.Cartesian3.fromDegrees(lm.lng, lm.lat, lm.heightM * 0.5);
+      const roofH = lm.heightM;
+      const center = C.Cartesian3.fromDegrees(lm.lng, lm.lat, roofH * 0.55);
       const hpr = new C.HeadingPitchRange(
         C.Math.toRadians(landmarkHeadingDeg),
         C.Math.toRadians(landmarkPitchDeg),
-        landmarkDistFactor * Math.max(lm.heightM, 100)
+        landmarkDistFactor * Math.max(roofH, 100)
       );
       clearOrbitPivot();
       viewer.camera.flyToBoundingSphere(
-        new C.BoundingSphere(center, Math.max(lm.heightM * 1.5, 150)),
+        new C.BoundingSphere(center, Math.max(roofH * 1.5, 150)),
         {
           duration: 1.8,
           offset: hpr,
@@ -141,14 +148,8 @@ export function LandmarkMarkers({ viewer }: { viewer: any }) {
 
   useEffect(() => {
     const bb = billboardsRef.current;
-    const lbl = labelsRef.current;
     if (!bb || !viewer) return;
-    const C = window.Cesium;
-    bb.removeAll();
-    lbl.removeAll();
 
-    // Filter pins to the active cluster and the selected category filter
-    // (a venue shows if ANY of its categories is selected; empty = all).
     const shown = activeCluster
       ? LANDMARKS.filter(
           (l) =>
@@ -158,63 +159,97 @@ export function LandmarkMarkers({ viewer }: { viewer: any }) {
         )
       : [];
 
+    shownLandmarksRef.current = shown;
     const shouldShow = visible && shown.length > 0;
     bb.show = shouldShow;
-    lbl.show = shouldShow;
-    if (!shouldShow) return;
-
-    const addPins = (terrainHeights: number[]) => {
-      if (bb.isDestroyed?.()) return;
+    if (labelsRef.current) labelsRef.current.show = shouldShow;
+    if (!shouldShow) {
       bb.removeAll();
-      lbl.removeAll();
-      for (let i = 0; i < shown.length; i++) {
-        const lm = shown[i];
-        const color = CATEGORY_COLORS_MAP[lm.category] ?? "#607D8B";
-        const terrainH = terrainHeights[i] ?? 0;
-        const alt = terrainH + Math.max(lm.heightM + 15, MIN_PIN_ALT);
-        const pos = C.Cartesian3.fromDegrees(lm.lng, lm.lat, alt);
+      labelsRef.current?.removeAll();
+      pinAltitudesRef.current = [];
+      return;
+    }
 
-        // glowing dot at the roof point with a fading stem hanging below it
-        bb.add({
-          position: pos,
-          image: getPinUrl(color),
-          width: 34,
-          height: 74,
-          verticalOrigin: C.VerticalOrigin.TOP,
-          pixelOffset: new C.Cartesian2(0, -17),
-          disableDepthTestDistance: Number.POSITIVE_INFINITY,
-          id: { _landmark: lm },
-        });
-
-        // name pill above the dot, with a leading colour dot
-        lbl.add({
-          position: pos,
-          id: { _landmark: lm },
-          text: lm.name,
-          font: "600 12px 'Poppins', ui-sans-serif, system-ui",
-          fillColor: C.Color.WHITE,
-          showBackground: true,
-          backgroundColor: C.Color.fromCssColorString("#0d1117").withAlpha(0.9),
-          backgroundPadding: new C.Cartesian2(10, 6),
-          pixelOffset: new C.Cartesian2(0, -26),
-          verticalOrigin: C.VerticalOrigin.BOTTOM,
-          disableDepthTestDistance: Number.POSITIVE_INFINITY,
-          scaleByDistance: new C.NearFarScalar(200, 1.1, 4000, 0.65),
-        });
-      }
-      viewer.scene.requestRender?.();
-    };
-
-    // Sample terrain heights for accurate pin placement
-    const cartographics = shown.map((lm) => C.Cartographic.fromDegrees(lm.lng, lm.lat));
-    C.sampleTerrainMostDetailed(viewer.terrainProvider, cartographics)
-      .then((updated: any[]) => {
-        addPins(updated.map((c: any) => c.height ?? 0));
+    sampleLandmarkPinAltitudes(viewer, shown)
+      .then((altitudes) => {
+        pinAltitudesRef.current = altitudes;
+        setAltReady((n) => n + 1);
       })
       .catch(() => {
-        addPins(shown.map(() => 0));
+        pinAltitudesRef.current = shown.map(
+          (lm) => roofHeightMeters(0, lm.heightM) + pinOffsetAboveRoof(lm.heightM),
+        );
+        setAltReady((n) => n + 1);
       });
   }, [viewer, activeCluster, visible, categoryFilter]);
+
+  useEffect(() => {
+    const bb = billboardsRef.current;
+    const lbl = labelsRef.current;
+    if (!bb || !lbl || !viewer) return;
+    const C = window.Cesium;
+
+    const landmarks = shownLandmarksRef.current;
+    const altitudes = pinAltitudesRef.current;
+    if (!landmarks.length || altitudes.length !== landmarks.length) return;
+
+    bb.removeAll();
+    lbl.removeAll();
+
+    const focusId = activeLandmark?.id ?? hoveredLandmark?.id ?? null;
+
+    for (let i = 0; i < landmarks.length; i++) {
+      const lm = landmarks[i];
+      const color = CATEGORY_COLORS_MAP[lm.category] ?? "#607D8B";
+      const pos = C.Cartesian3.fromDegrees(lm.lng, lm.lat, altitudes[i]);
+      const isActive = activeLandmark?.id === lm.id;
+      const isHovered = hoveredLandmark?.id === lm.id;
+      const isFocus = lm.id === focusId;
+      const showLabel = !focusId || isFocus;
+
+      bb.add({
+        position: pos,
+        image: getPinUrl(color),
+        width: 34,
+        height: 74,
+        verticalOrigin: C.VerticalOrigin.TOP,
+        pixelOffset: new C.Cartesian2(0, -17),
+        disableDepthTestDistance: Number.POSITIVE_INFINITY,
+        id: { _landmark: lm },
+      });
+
+      if (!showLabel) continue;
+
+      const labelBg = isActive
+        ? C.Color.fromCssColorString("#00D4AA").withAlpha(0.95)
+        : isHovered
+          ? C.Color.fromCssColorString(color).withAlpha(0.92)
+          : C.Color.fromCssColorString("#0d1117").withAlpha(0.9);
+
+      lbl.add({
+        position: pos,
+        id: { _landmark: lm },
+        text: lm.name,
+        font: isActive
+          ? "700 13px 'Poppins', ui-sans-serif, system-ui"
+          : "600 12px 'Poppins', ui-sans-serif, system-ui",
+        fillColor: C.Color.WHITE,
+        showBackground: true,
+        backgroundColor: labelBg,
+        backgroundPadding: new C.Cartesian2(isActive ? 12 : 10, isActive ? 7 : 6),
+        pixelOffset: new C.Cartesian2(0, isActive ? -30 : -26),
+        verticalOrigin: C.VerticalOrigin.BOTTOM,
+        disableDepthTestDistance: Number.POSITIVE_INFINITY,
+        scaleByDistance: new C.NearFarScalar(
+          200,
+          isActive ? 1.2 : 1.1,
+          4000,
+          isActive ? 0.75 : 0.65,
+        ),
+      });
+    }
+    viewer.scene.requestRender?.();
+  }, [viewer, activeCluster, activeLandmark, hoveredLandmark, visible, categoryFilter, altReady]);
 
   return null;
 }

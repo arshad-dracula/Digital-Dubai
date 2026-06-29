@@ -3,8 +3,9 @@ import { useVenueStore } from "../../store/venueStore";
 import { useFilterStore } from "../../store/filterStore";
 import { CATEGORY_COLORS } from "../../types";
 import { LANDMARKS, getLandmarkCategories } from "../../data/landmarks";
+import { getBarFaceLabelTexture } from "../../cesium/barLabelImage";
 
-type BarTier = "normal" | "dimmed" | "highlight";
+type BarTier = "normal" | "hover" | "dimmed" | "highlight";
 
 const TIER: Record<
   BarTier,
@@ -18,69 +19,81 @@ const TIER: Record<
     barSpacing: number;
     maxCats: number;
     showLabels: boolean;
-    font: string;
-    labelOffset: number;
-    labelNearScale: number;
-    labelFarScale: number;
   }
 > = {
-  // Cluster view — no landmark selected: all bars large with labels
   normal: {
-    scale: 5.2,
-    width: 18,
-    minH: 28,
+    scale: 6.5,
+    width: 26,
+    minH: 32,
     alpha: 0.82,
     outlineAlpha: 0.4,
-    northM: 38,
-    barSpacing: 22,
+    northM: 42,
+    barSpacing: 30,
     maxCats: 4,
-    showLabels: true,
-    font: "600 12px 'Poppins', sans-serif",
-    labelOffset: 22,
-    labelNearScale: 1.15,
-    labelFarScale: 0.72,
-  },
-  // Another landmark is selected — recede into the background
-  dimmed: {
-    scale: 2.6,
-    width: 9,
-    minH: 12,
-    alpha: 0.28,
-    outlineAlpha: 0.12,
-    northM: 22,
-    barSpacing: 12,
-    maxCats: 3,
     showLabels: false,
-    font: "600 10px 'Poppins', sans-serif",
-    labelOffset: 14,
-    labelNearScale: 0.8,
-    labelFarScale: 0.4,
   },
-  // Selected landmark — dominant height, width, and labels
-  highlight: {
-    scale: 8.5,
-    width: 28,
-    minH: 42,
-    alpha: 0.96,
-    outlineAlpha: 0.75,
-    northM: 52,
-    barSpacing: 32,
+  hover: {
+    scale: 10.5,
+    width: 46,
+    minH: 52,
+    alpha: 0.94,
+    outlineAlpha: 0.8,
+    northM: 56,
+    barSpacing: 44,
     maxCats: 5,
     showLabels: true,
-    font: "700 15px 'Poppins', sans-serif",
-    labelOffset: 32,
-    labelNearScale: 1.35,
-    labelFarScale: 0.85,
+  },
+  dimmed: {
+    scale: 2.8,
+    width: 11,
+    minH: 14,
+    alpha: 0.28,
+    outlineAlpha: 0.12,
+    northM: 24,
+    barSpacing: 14,
+    maxCats: 3,
+    showLabels: false,
+  },
+  highlight: {
+    scale: 10.5,
+    width: 46,
+    minH: 52,
+    alpha: 0.94,
+    outlineAlpha: 0.8,
+    northM: 56,
+    barSpacing: 44,
+    maxCats: 5,
+    showLabels: true,
   },
 };
 
+/** South-facing quad (local −Y) — nearly full bar face for label texture. */
+function barLabelFaceCorners(C: any, enu: any, barWidth: number, barHeight: number) {
+  const half = barWidth / 2;
+  const inset = barWidth * 0.02;
+  const faceW = barWidth - inset * 2;
+  const faceH = barHeight * 0.98;
+  const z0 = (barHeight - faceH) / 2;
+  const z1 = z0 + faceH;
+  const y = -half - 0.08;
+
+  const local = [
+    new C.Cartesian3(-faceW / 2, y, z0),
+    new C.Cartesian3(faceW / 2, y, z0),
+    new C.Cartesian3(faceW / 2, y, z1),
+    new C.Cartesian3(-faceW / 2, y, z1),
+  ];
+  return local.map((p: any) => C.Matrix4.multiplyByPoint(enu, p, new C.Cartesian3()));
+}
+
 /**
  * Category bar charts rendered in-scene beside every landmark in the active
- * cluster. Visible once a cluster is selected (not only when one pin is open).
+ * cluster. Labels are 3D textures on the bar face (90° vertical text).
  */
 export function Landmark3DBars({ viewer }: { viewer: any }) {
   const activeCluster = useVenueStore((s) => s.activeCluster);
   const activeLandmark = useVenueStore((s) => s.activeLandmark);
+  const hoveredLandmark = useVenueStore((s) => s.hoveredLandmark);
   const phase = useVenueStore((s) => s.phase);
   const categoryFilter = useFilterStore((s) => s.filters.categories);
   const entitiesRef = useRef<any[]>([]);
@@ -104,8 +117,11 @@ export function Landmark3DBars({ viewer }: { viewer: any }) {
     );
 
     const tierFor = (lmId: string): BarTier => {
-      if (!activeLandmark) return "normal";
-      return activeLandmark.id === lmId ? "highlight" : "dimmed";
+      if (activeLandmark) {
+        return activeLandmark.id === lmId ? "highlight" : "dimmed";
+      }
+      if (hoveredLandmark?.id === lmId) return "hover";
+      return "normal";
     };
 
     const addBar = (
@@ -113,7 +129,7 @@ export function Landmark3DBars({ viewer }: { viewer: any }) {
       eastM: number,
       pct: number,
       color: any,
-      label: string,
+      category: string,
       tier: BarTier,
     ) => {
       const cfg = TIER[tier];
@@ -124,8 +140,17 @@ export function Landmark3DBars({ viewer }: { viewer: any }) {
       const lat = lm.lat + cfg.northM * mLat;
       const h = Math.max(pct * cfg.scale, cfg.minH);
 
+      const ground = C.Cartesian3.fromDegrees(lng, lat, 0);
+      const enu = C.Transforms.eastNorthUpToFixedFrame(ground);
+      const barCenter = C.Cartesian3.fromDegrees(lng, lat, h / 2);
+      const orientation = C.Transforms.headingPitchRollQuaternion(
+        barCenter,
+        new C.HeadingPitchRoll(0, 0, 0),
+      );
+
       entitiesRef.current.push(viewer.entities.add({
         position: C.Cartesian3.fromDegrees(lng, lat, h / 2),
+        orientation,
         box: {
           dimensions: new C.Cartesian3(cfg.width, cfg.width, h),
           material: color.withAlpha(cfg.alpha),
@@ -135,26 +160,20 @@ export function Landmark3DBars({ viewer }: { viewer: any }) {
       }));
 
       if (cfg.showLabels) {
+        const inset = cfg.width * 0.02;
+        const faceW = cfg.width - inset * 2;
+        const faceH = h * 0.98;
+        const texture = getBarFaceLabelTexture(category, pct, faceW, faceH);
+        const corners = barLabelFaceCorners(C, enu, cfg.width, h);
+
         entitiesRef.current.push(viewer.entities.add({
-          position: C.Cartesian3.fromDegrees(lng, lat, h + cfg.labelOffset),
-          label: {
-            text: label,
-            font: cfg.font,
-            fillColor: tier === "highlight" ? C.Color.WHITE : C.Color.fromCssColorString("#e8eaed"),
-            style: C.LabelStyle.FILL_AND_OUTLINE,
-            outlineColor: C.Color.fromCssColorString("#0d1117").withAlpha(0.95),
-            outlineWidth: tier === "highlight" ? 4 : 3,
-            verticalOrigin: C.VerticalOrigin.BOTTOM,
-            disableDepthTestDistance: Number.POSITIVE_INFINITY,
-            scaleByDistance: new C.NearFarScalar(
-              400,
-              cfg.labelNearScale,
-              8000,
-              cfg.labelFarScale,
-            ),
-            showBackground: tier === "highlight",
-            backgroundColor: C.Color.fromCssColorString("#0d1117").withAlpha(0.72),
-            backgroundPadding: new C.Cartesian2(8, 5),
+          polygon: {
+            hierarchy: new C.PolygonHierarchy(corners),
+            material: new C.ImageMaterialProperty({
+              image: texture,
+              transparent: true,
+            }),
+            perPositionHeight: true,
           },
         }));
       }
@@ -170,10 +189,10 @@ export function Landmark3DBars({ viewer }: { viewer: any }) {
         const pct = (weights[i] / wSum) * 100;
         addBar(
           lm,
-          48 + i * cfg.barSpacing,
+          56 + i * cfg.barSpacing,
           pct,
           C.Color.fromCssColorString(CATEGORY_COLORS[cat] ?? "#607D8B"),
-          `${cat}\n${pct.toFixed(0)}%`,
+          cat,
           tier,
         );
       });
@@ -185,7 +204,7 @@ export function Landmark3DBars({ viewer }: { viewer: any }) {
       for (const e of entitiesRef.current) viewer.entities.remove(e);
       entitiesRef.current = [];
     };
-  }, [viewer, activeCluster, activeLandmark, phase, categoryFilter]);
+  }, [viewer, activeCluster, activeLandmark, hoveredLandmark, phase, categoryFilter]);
 
   return null;
 }

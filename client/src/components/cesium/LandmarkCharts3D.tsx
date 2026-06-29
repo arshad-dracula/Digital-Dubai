@@ -13,20 +13,28 @@ const fmtK = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(2)}M` :
  */
 export function LandmarkCharts3D({ viewer }: { viewer: any }) {
   const landmark = useVenueStore((s) => s.hoveredLandmark);
+  const activeLandmark = useVenueStore((s) => s.activeLandmark);
   const phase = useVenueStore((s) => s.phase);
   const projFactor = useScenarioStore((s) => s.projFactor);
   const cardRef = useRef<HTMLDivElement>(null);
   const [onScreen, setOnScreen] = useState(false);
 
+  // Hide hover card when a landmark is selected (right panel takes over).
+  const showCard = landmark && !activeLandmark;
+
   useEffect(() => {
-    if (!viewer || viewer.isDestroyed() || !landmark || phase !== "aerial") {
+    if (!viewer || viewer.isDestroyed() || !showCard || phase !== "aerial") {
       setOnScreen(false);
       return;
     }
     const C = window.Cesium;
     const scene = viewer.scene;
-    const worldPos = C.Cartesian3.fromDegrees(landmark.lng, landmark.lat, Math.max(landmark.heightM + 80, 140));
-    const occluder = new C.EllipsoidalOccluder(scene.globe.ellipsoid); // reused each frame
+    const worldPos = C.Cartesian3.fromDegrees(
+      landmark!.lng,
+      landmark!.lat,
+      Math.max(landmark!.heightM + 12, 35),
+    );
+    const occluder = new C.EllipsoidalOccluder(scene.globe.ellipsoid);
 
     const update = () => {
       const card = cardRef.current;
@@ -37,18 +45,29 @@ export function LandmarkCharts3D({ viewer }: { viewer: any }) {
         ? C.SceneTransforms.worldToWindowCoordinates(scene, worldPos)
         : C.SceneTransforms.wgs84ToWindowCoordinates(scene, worldPos);
       if (!visible || !win) { card.style.display = "none"; return; }
+
+      const pad = 12;
+      const gap = 22;
+      const w = card.offsetWidth;
+      const h = card.offsetHeight;
+      // Place panel to the left of the pin so 3D bars (north/east of pin) stay clear.
+      let left = win.x - w - gap;
+      let top = win.y - h * 0.45;
+      left = Math.max(pad, Math.min(left, window.innerWidth - w - pad));
+      top = Math.max(pad, Math.min(top, window.innerHeight - h - pad));
+
       card.style.display = "block";
-      card.style.left = `${win.x + 14}px`;
-      card.style.top = `${win.y - card.offsetHeight - 8}px`;
+      card.style.left = `${left}px`;
+      card.style.top = `${top}px`;
     };
 
     setOnScreen(true);
     update();
     const remove = scene.postRender.addEventListener(update);
     return () => { remove(); };
-  }, [viewer, landmark, phase]);
+  }, [viewer, landmark, showCard, phase]);
 
-  if (!landmark || phase !== "aerial" || !onScreen) return null;
+  if (!showCard || phase !== "aerial" || !onScreen) return null;
 
   const payData = Object.entries(landmark.paymentBreakdown)
     .map(([name, pct]) => ({ name, pct }))
