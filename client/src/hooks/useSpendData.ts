@@ -4,6 +4,7 @@ import { useVenueStore } from "../store/venueStore";
 import type { AggregatedVenue, ClusterSummary, GlobalSummary } from "../types";
 import { MOCK_VENUES, applyFilters, getMockSummary, getMockClusters } from "../data/mockData";
 import type { FilterState } from "../types";
+import { useMockDataOnly } from "../config/runtime";
 
 function mockFallback(filters: FilterState) {
   const venues = applyFilters(MOCK_VENUES, filters)
@@ -19,9 +20,19 @@ export function useSpendData() {
     useVenueStore();
 
   useEffect(() => {
-    const controller = new AbortController();
     const qs = filtersToQuery(filters);
     setLoading(true);
+
+    if (useMockDataOnly()) {
+      const { venues, clusters, summary } = mockFallback(filters);
+      setVenues(venues);
+      setClusters(clusters);
+      setSummary(summary);
+      setLoading(false);
+      return;
+    }
+
+    const controller = new AbortController();
 
     const get = <T,>(url: string): Promise<T> =>
       fetch(url, { signal: controller.signal }).then((r) => {

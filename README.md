@@ -25,12 +25,26 @@ this app provides the glass UI overlay (KPIs, filters, charts, cluster/landmark 
 ```sh
 cd client
 npm install
-npm run dev          # http://localhost:5173
-npm run build        # output in client/dist — host this for UE Web Browser URL
+npm run dev          # optional — local dev with hot reload (uses API if server running)
+npm run build        # produces standalone offline HTML (see below)
 ```
 
-Build the widget and point your UE5 **Web Browser** widget at `dist/index.html` (local file
-or hosted URL).
+### Standalone offline HTML (no server)
+
+After `npm run build`, open this file directly — no dev server, no internet, no backend:
+
+```
+client/standalone/DigitalDubaiDashboard.html
+```
+
+It is a **single self-contained HTML file** (all JS, CSS, and assets inlined). Use it in UE5:
+
+1. Copy `DigitalDubaiDashboard.html` into your UE project content folder (or reference by absolute path).
+2. Set the **Web Browser** widget **Initial URL** to that file path, e.g.  
+   `file:///C:/YourProject/Content/UI/DigitalDubaiDashboard.html`
+
+The production build always uses bundled mock data so the dashboard works offline every time.
+For dev with a live API, run `npm run dev` and set `VITE_USE_API=true` before building.
 
 ---
 

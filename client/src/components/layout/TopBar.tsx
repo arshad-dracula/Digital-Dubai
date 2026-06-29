@@ -5,6 +5,7 @@ import { useScenarioStore } from "../../store/scenarioStore";
 import { LANDMARKS, getLandmarkCategories } from "../../data/landmarks";
 import { fmtShort } from "../../types";
 import { Breadcrumb } from "./Breadcrumb";
+import logoUrl from "../../assets/propvrlogo.svg?url";
 
 function KpiCard({
   label,
@@ -87,7 +88,7 @@ export function TopBar({ onExpandChange }: { onExpandChange?: (expanded: boolean
       <header className="flex items-start justify-between gap-4 px-5 pt-3">
         <div className="glass-panel pointer-events-auto px-4 py-2.5">
           <div className="mb-1.5">
-            <img src="/propvrlogo.svg" alt="PropVR" height={22} style={{ height: 22, display: "block" }} />
+            <img src={logoUrl} alt="PropVR" height={22} style={{ height: 22, display: "block" }} />
           </div>
           <h1 className="whitespace-nowrap text-2xl font-bold tracking-tight text-[#00D4AA]">Digital Dubai Data visualization</h1>
         </div>
