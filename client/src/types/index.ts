@@ -49,6 +49,7 @@ export interface LayerToggles {
   heatmap: boolean;
   columns: boolean;
   flags: boolean;
+  metro: boolean;
 }
 
 export const NATIONALITIES = [
@@ -58,7 +59,7 @@ export const NATIONALITIES = [
 ] as const;
 
 export const CATEGORIES = [
-  "Restaurants", "Shopping", "Hotels", "Attractions", "Transport", "Pharmacies",
+  "Restaurants", "Shopping", "Hotels", "Attractions", "Transport", "Entertainment",
 ] as const;
 
 export const CATEGORY_COLORS: Record<string, string> = {
@@ -67,7 +68,7 @@ export const CATEGORY_COLORS: Record<string, string> = {
   Hotels: "#00897B",
   Attractions: "#8E24AA",
   Transport: "#E65100",
-  Pharmacies: "#00838F",
+  Entertainment: "#7C3AED",
 };
 
 export const SCHEMES = ["Visa", "Mastercard", "Amex", "UnionPay"] as const;
@@ -106,6 +107,8 @@ export const CLUSTER_AREAS: Array<{
   cluster: string;
   color: string;
   osmQuery: string;
+  /** OSM relation id — fetched via Nominatim lookup (more reliable than search). */
+  osmRelationId?: number;
   fallback: [number, number][];
   hideLabel?: boolean;
 }> = [
@@ -134,6 +137,7 @@ export const CLUSTER_AREAS: Array<{
     cluster: "Dubai Marina",
     color: "#66BB6A",
     osmQuery: "Dubai Marina, Dubai, UAE",
+    osmRelationId: 11912728,
     fallback: [
       [55.116, 25.063],
       [55.132, 25.060],

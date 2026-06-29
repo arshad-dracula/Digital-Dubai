@@ -1,9 +1,16 @@
 // ============================================================
-// Camera control — orbit pivot, right-drag pan, cinematic flights,
-// and globe/city lighting. Ported from the Dubai-RE-Digital-Twin
-// reference app's App controller into a viewer-agnostic module so the
-// React components can drive it without owning the math.
+// Camera control — orbit pivot, pan, cinematic flights, lighting.
+//
+// MOUSE SCHEME (always — do not revert to Cesium defaults):
+//   Left click   → select cluster / landmark
+//   Left drag    → orbit / rotate (pivot = cursor or active landmark)
+//   Middle drag  → pan (same pivot rules)
+//   Right drag   → pan (same pivot rules)
+//   Scroll       → zoom
 // ============================================================
+
+import { useVenueStore } from "../store/venueStore";
+import { useDebugStore } from "../store/debugStore";
 
 type Cartesian3 = any;
 
@@ -18,10 +25,7 @@ export const DUBAI_AERIAL = {
 // Dubai marker (globe entry pulse sits here)
 export const DUBAI_MARKER = { lng: 55.2708, lat: 25.2048 };
 
-// ---- Lighting presets — ported verbatim from the Dubai-RE-Digital-Twin
-//      reference (data/lighting_config.js) so the map look matches: World
-//      Terrain water mask, directional sun, fog, atmosphere haze and imagery
-//      color-grade. Globe view = neutral daylight; city view = warm graded. ----
+// Globe view = neutral daylight; city view = warm graded imagery.
 interface LightingPreset {
   background: string;
   enableLighting: boolean;
@@ -31,8 +35,8 @@ interface LightingPreset {
   groundAtmosphere: boolean;
   waterMask: boolean;
   lightIntensity: number;
-  sunAzimuth: number;   // degrees
-  sunElevation: number; // degrees
+  sunAzimuth: number;
+  sunElevation: number;
   hazeHue: number;
   hazeSaturation: number;
   hazeBrightness: number;
@@ -55,6 +59,7 @@ const GLOBE_LIGHTING: LightingPreset = {
   hazeBrightness: 0,
   imagery: { brightness: 1, contrast: 1, saturation: 1, gamma: 1 },
 };
+
 const CITY_LIGHTING: LightingPreset = {
   background: "#0d1117",
   enableLighting: true,
@@ -69,41 +74,60 @@ const CITY_LIGHTING: LightingPreset = {
   hazeHue: 0,
   hazeSaturation: 0.01,
   hazeBrightness: 0.2,
-  // The reference's brightness:2 / sat:1.75 / gamma:1.5 only looked right with
-  // its custom scene-grade + vignette post-process. Standalone that washes out,
-  // so use a balanced grade: slight darken (gamma>1), mild contrast & saturation.
-  imagery: { brightness: 1.0, contrast: 1.08, saturation: 1.3, gamma: 1.25 },
+  imagery: { brightness: 1.05, contrast: 1.05, saturation: 1.45, gamma: 1.18 },
 };
 
 let _viewer: any = null;
 let _orbitPivot: Cartesian3 | null = null;
 let _panHandler: any = null;
+let _rotatePivotHandler: any = null;
 let _savedZoomTypes: any = null;
+let _savedTranslateTypes: any = null;
+let _savedTiltTypes: any = null;
+let _savedLookTypes: any = null;
+
+/** Lock Cesium's built-in bindings so only our handlers drive pan/rotate. */
+function configureCameraInputs() {
+  if (!_viewer) return;
+  const C = window.Cesium;
+  const controller = _viewer.scene.screenSpaceCameraController;
+
+  if (_savedTranslateTypes === null) _savedTranslateTypes = controller.translateEventTypes;
+  if (_savedTiltTypes === null) _savedTiltTypes = controller.tiltEventTypes;
+  if (_savedZoomTypes === null) _savedZoomTypes = controller.zoomEventTypes;
+  if (_savedLookTypes === null) _savedLookTypes = controller.lookEventTypes;
+
+  controller.enableRotate = true;
+  controller.enableTranslate = false;
+  controller.enableTilt = false;
+  controller.enableLook = false;
+  controller.enableZoom = true;
+
+  controller.rotateEventTypes = [C.CameraEventType.LEFT_DRAG];
+  controller.translateEventTypes = [];
+  controller.tiltEventTypes = [C.CameraEventType.PINCH];
+  controller.lookEventTypes = [];
+  controller.zoomEventTypes = [C.CameraEventType.WHEEL, C.CameraEventType.PINCH];
+}
+
+/** Re-apply input bindings after flights / lighting — Cesium can reset defaults. */
+export function ensureCameraControls() {
+  configureCameraInputs();
+}
+
+function cameraInOrbitTransform(): boolean {
+  if (!_viewer) return false;
+  const C = window.Cesium;
+  return !C.Matrix4.equalsEpsilon(
+    _viewer.camera.transform,
+    C.Matrix4.IDENTITY,
+    C.Math.EPSILON10,
+  );
+}
 
 export function bindViewer(viewer: any) {
   _viewer = viewer;
-}
-
-// ---- Lighting ------------------------------------------------------
-// Build a Cesium DirectionalLight pointing from the sun (given azimuth +
-// elevation in the Dubai ENU frame) toward the scene, matching the reference.
-function makeSunLight(azimuthDeg: number, elevationDeg: number, intensity: number) {
-  const C = window.Cesium;
-  const dubaiRef = C.Cartesian3.fromDegrees(55.27, 25.2, 0);
-  const enuMat = C.Transforms.eastNorthUpToFixedFrame(dubaiRef);
-  const az = C.Math.toRadians(azimuthDeg);
-  const el = C.Math.toRadians(elevationDeg);
-  const enuDir = new C.Cartesian3(
-    Math.cos(el) * Math.sin(az),
-    Math.cos(el) * Math.cos(az),
-    Math.sin(el),
-  );
-  const ecefToSun = new C.Cartesian3();
-  C.Matrix4.multiplyByPointAsVector(enuMat, enuDir, ecefToSun);
-  C.Cartesian3.normalize(ecefToSun, ecefToSun);
-  // DirectionalLight.direction points FROM sun TOWARD scene → negate.
-  const dir = C.Cartesian3.negate(ecefToSun, new C.Cartesian3());
-  return new C.DirectionalLight({ direction: dir, intensity });
+  ensureCameraControls();
 }
 
 function applyLighting(mode: "globe" | "city") {
@@ -118,9 +142,11 @@ function applyLighting(mode: "globe" | "city") {
     scene.globe.depthTestAgainstTerrain = true;
     if ("showWaterEffect" in scene.globe) scene.globe.showWaterEffect = cfg.waterMask;
 
-    // Directional sun (fixed azimuth/elevation over Dubai).
-    try { scene.light = makeSunLight(cfg.sunAzimuth, cfg.sunElevation, cfg.lightIntensity); }
-    catch { if (scene.light) scene.light.intensity = cfg.lightIntensity; }
+    try {
+      scene.light = makeSunLight(cfg.sunAzimuth, cfg.sunElevation, cfg.lightIntensity);
+    } catch {
+      if (scene.light) scene.light.intensity = cfg.lightIntensity;
+    }
 
     if (scene.skyAtmosphere) {
       scene.skyAtmosphere.show = true;
@@ -143,43 +169,220 @@ function applyLighting(mode: "globe" | "city") {
   } catch (e) {
     console.warn("applyLighting failed:", e);
   }
+  ensureCameraControls();
 }
+
+function makeSunLight(azimuthDeg: number, elevationDeg: number, intensity: number) {
+  const C = window.Cesium;
+  const dubaiRef = C.Cartesian3.fromDegrees(55.27, 25.2, 0);
+  const enuMat = C.Transforms.eastNorthUpToFixedFrame(dubaiRef);
+  const az = C.Math.toRadians(azimuthDeg);
+  const el = C.Math.toRadians(elevationDeg);
+  const enuDir = new C.Cartesian3(
+    Math.cos(el) * Math.sin(az),
+    Math.cos(el) * Math.cos(az),
+    Math.sin(el),
+  );
+  const ecefToSun = new C.Cartesian3();
+  C.Matrix4.multiplyByPointAsVector(enuMat, enuDir, ecefToSun);
+  C.Cartesian3.normalize(ecefToSun, ecefToSun);
+  const dir = C.Cartesian3.negate(ecefToSun, new C.Cartesian3());
+  return new C.DirectionalLight({ direction: dir, intensity });
+}
+
 export const applyGlobeLighting = () => applyLighting("globe");
 export const applyCityLighting = () => applyLighting("city");
 
 // ---- Orbit pivot ---------------------------------------------------
-// Left-drag rotates around `cartesian`. Cesium resets the lookAt
-// transform after every flyTo, so this must be re-applied on complete.
-export function setOrbitPivot(cartesian: Cartesian3) {
-  if (!_viewer || !cartesian) return;
+// Left-drag rotates around a world-space pivot via lookAtTransform.
+// The offset from pivot → camera must be preserved whenever the frame
+// changes, otherwise the view jumps and rotation feels like it orbits
+// the camera instead of the picked point.
+
+function captureWorldCamera() {
+  const C = window.Cesium;
+  const camera = _viewer.camera;
+  return {
+    position: C.Cartesian3.clone(camera.positionWC),
+    heading: camera.heading,
+    pitch: camera.pitch,
+    roll: camera.roll,
+  };
+}
+
+function restoreWorldCamera(state: ReturnType<typeof captureWorldCamera>) {
+  const C = window.Cesium;
+  _viewer.camera.setView({
+    destination: state.position,
+    orientation: { heading: state.heading, pitch: state.pitch, roll: state.roll },
+  });
+}
+
+function worldToLocalOffset(pivot: Cartesian3, worldPoint: Cartesian3): Cartesian3 {
+  const C = window.Cesium;
+  const transform = C.Transforms.eastNorthUpToFixedFrame(pivot);
+  const inv = C.Matrix4.inverse(transform, new C.Matrix4());
+  return C.Matrix4.multiplyByPoint(inv, worldPoint, new C.Cartesian3());
+}
+
+function applyOrbitPivot(cartesian: Cartesian3) {
   const C = window.Cesium;
   const transform = C.Transforms.eastNorthUpToFixedFrame(cartesian);
-  _viewer.camera.lookAtTransform(transform);
-  _orbitPivot = cartesian;
+  const offset = worldToLocalOffset(cartesian, _viewer.camera.positionWC);
+  _viewer.camera.lookAtTransform(transform, offset);
+  _orbitPivot = C.Cartesian3.clone(cartesian);
+}
+
+// Lock left-drag rotation to `cartesian` without moving the camera.
+// Pass an optional HeadingPitchRange to lock an exact framing (e.g. after flyTo).
+export function setOrbitPivot(cartesian: Cartesian3, hpr?: any) {
+  if (!_viewer || !cartesian) return;
+  if (hpr) {
+    const C = window.Cesium;
+    const transform = C.Transforms.eastNorthUpToFixedFrame(cartesian);
+    _viewer.camera.lookAtTransform(transform, hpr);
+    _orbitPivot = C.Cartesian3.clone(cartesian);
+  } else {
+    applyOrbitPivot(cartesian);
+  }
   installPan();
+}
+
+function getLandmarkOrbitPivot(): Cartesian3 | null {
+  if (!_viewer) return null;
+  const lm = useVenueStore.getState().activeLandmark;
+  if (!lm) return null;
+  const C = window.Cesium;
+  return C.Cartesian3.fromDegrees(lm.lng, lm.lat, lm.heightM * 0.5);
+}
+
+function pickPivotAtScreen(screenPos: any): Cartesian3 | null {
+  if (!_viewer) return null;
+  const C = window.Cesium;
+  const scene = _viewer.scene;
+  const camera = _viewer.camera;
+
+  if (scene.pickPositionSupported) {
+    const depthPick = scene.pickPosition(screenPos);
+    if (C.defined(depthPick)) return depthPick;
+  }
+
+  const ray = camera.getPickRay(screenPos);
+  if (!ray) return null;
+
+  // Gaussian splat tilesets often miss depth picks — globe + ellipsoid still give
+  // a stable ground pivot for cluster view rotation.
+  const globeHit = scene.globe.pick(ray, scene);
+  if (globeHit) return globeHit;
+
+  const hit = C.IntersectionTests.rayEllipsoid(ray, scene.globe.ellipsoid);
+  if (hit) return C.Ray.getPoint(ray, hit.start, new C.Cartesian3());
+
+  // Last resort: pivot along the pick ray so rotate always has a target in cluster view.
+  const carto = camera.positionCartographic;
+  const fallbackDist = Math.max(carto.height * 0.5, 200);
+  return C.Ray.getPoint(ray, fallbackDist, new C.Cartesian3());
+}
+
+function resolveOrbitPivot(screenPos: any): Cartesian3 | null {
+  return getLandmarkOrbitPivot() ?? pickPivotAtScreen(screenPos);
 }
 
 export function clearOrbitPivot() {
   if (!_viewer) return;
+  if (!_orbitPivot && !cameraInOrbitTransform()) return;
   const C = window.Cesium;
+  const world = captureWorldCamera();
   _viewer.camera.lookAtTransform(C.Matrix4.IDENTITY);
+  restoreWorldCamera(world);
   _orbitPivot = null;
 }
 
-// ---- Pan handler ---------------------------------------------------
-// Right / middle drag pans, in every phase. Installed once and left on.
-//  • Orbit pivot active (cluster view): camera + pivot translate together
-//    by a world-space delta (pixel math against the drag-start state, no
-//    re-pick → no jitter).
-//  • No pivot (aerial/globe): incremental globe-pick delta so the point
-//    under the cursor follows the drag.
+function pivotNear(a: Cartesian3, b: Cartesian3, meters = 2): boolean {
+  const C = window.Cesium;
+  return C.Cartesian3.distance(a, b) < meters;
+}
+
+/** Pixels of movement — below this a left press is a click, not an orbit. */
+const CLICK_DRAG_THRESHOLD = 5;
+
+function lockOrbitPivotForDrag(screenPos: any) {
+  const landmarkPivot = getLandmarkOrbitPivot();
+  if (landmarkPivot) {
+    if (_orbitPivot && pivotNear(_orbitPivot, landmarkPivot)) return;
+    setOrbitPivot(landmarkPivot);
+    return;
+  }
+
+  const pivot = pickPivotAtScreen(screenPos);
+  if (!pivot) return;
+  if (_orbitPivot && pivotNear(_orbitPivot, pivot)) return;
+  setOrbitPivot(pivot);
+}
+
+// Prepare orbit pivot on LEFT_DOWN so Cesium's LEFT_DRAG rotate has a target.
+// On LEFT_UP, if the gesture was a click (little movement), undo pivot + rotation.
+export function installRotatePivot() {
+  if (!_viewer || _rotatePivotHandler) return;
+  const C = window.Cesium;
+  ensureCameraControls();
+
+  const handler = new C.ScreenSpaceEventHandler(_viewer.canvas);
+  const controller = _viewer.scene.screenSpaceCameraController;
+  let downPos: any = null;
+  let gestureStartCamera: ReturnType<typeof captureWorldCamera> | null = null;
+
+  const canOrbit = () =>
+    controller.enableRotate && !useDebugStore.getState().drawingZone;
+
+  handler.setInputAction((e: any) => {
+    if (!canOrbit()) return;
+    downPos = C.Cartesian2.clone(e.position);
+    gestureStartCamera = captureWorldCamera();
+    lockOrbitPivotForDrag(e.position);
+  }, C.ScreenSpaceEventType.LEFT_DOWN);
+
+  const finishGesture = (upPos: any) => {
+    if (!downPos || !gestureStartCamera) {
+      downPos = null;
+      gestureStartCamera = null;
+      return;
+    }
+
+    const isClick = C.Cartesian2.distance(downPos, upPos) < CLICK_DRAG_THRESHOLD;
+    if (isClick) {
+      const lmPivot = getLandmarkOrbitPivot();
+      _viewer.camera.lookAtTransform(C.Matrix4.IDENTITY);
+      restoreWorldCamera(gestureStartCamera);
+      if (lmPivot) {
+        applyOrbitPivot(lmPivot);
+      } else {
+        _orbitPivot = null;
+      }
+    }
+
+    downPos = null;
+    gestureStartCamera = null;
+  };
+
+  handler.setInputAction((e: any) => finishGesture(e.position), C.ScreenSpaceEventType.LEFT_UP);
+  handler.setInputAction((e: any) => finishGesture(e.position), C.ScreenSpaceEventType.LEFT_UP_OUTSIDE);
+
+  _rotatePivotHandler = handler;
+}
+
+/** Install custom pan + orbit-pivot handlers once per viewer. */
+export function installCameraControls() {
+  ensureCameraControls();
+  installPan();
+  installRotatePivot();
+}
+
+// Middle- & right-drag pan (custom — Cesium translate/tilt disabled above).
 export function installPan() {
   if (!_viewer || _panHandler) return;
   const C = window.Cesium;
-  const controller = _viewer.scene.screenSpaceCameraController;
-  // Free right-drag from its default zoom so it can pan. Keep wheel/pinch.
-  _savedZoomTypes = controller.zoomEventTypes;
-  controller.zoomEventTypes = [C.CameraEventType.WHEEL, C.CameraEventType.PINCH];
+  ensureCameraControls();
 
   const handler = new C.ScreenSpaceEventHandler(_viewer.canvas);
   let panning = false;
@@ -195,6 +398,10 @@ export function installPan() {
   const begin = (pos: any) => {
     panning = true;
     prevX = pos.x; prevY = pos.y;
+    if (!_orbitPivot) {
+      const pivot = resolveOrbitPivot(pos);
+      if (pivot) setOrbitPivot(pivot);
+    }
     if (_orbitPivot) {
       startX = pos.x; startY = pos.y;
       startPivot = C.Cartesian3.clone(_orbitPivot);
@@ -234,10 +441,10 @@ export function installPan() {
     const newPivot = C.Cartesian3.add(startPivot, delta, new C.Cartesian3());
     const newCameraWorld = C.Cartesian3.add(startCameraWorld, delta, new C.Cartesian3());
 
-    _viewer.camera.lookAtTransform(C.Matrix4.IDENTITY);
-    _viewer.camera.position = newCameraWorld;
-    _viewer.camera.lookAtTransform(C.Transforms.eastNorthUpToFixedFrame(newPivot));
-    _orbitPivot = newPivot;
+    const transform = C.Transforms.eastNorthUpToFixedFrame(newPivot);
+    const offset = worldToLocalOffset(newPivot, newCameraWorld);
+    _viewer.camera.lookAtTransform(transform, offset);
+    _orbitPivot = C.Cartesian3.clone(newPivot);
   };
 
   const moveNoPivot = (endPos: any) => {
@@ -267,6 +474,8 @@ export function installPan() {
   handler.setInputAction((e: any) => move(e.endPosition), C.ScreenSpaceEventType.MOUSE_MOVE);
   handler.setInputAction(end, C.ScreenSpaceEventType.RIGHT_UP);
   handler.setInputAction(end, C.ScreenSpaceEventType.MIDDLE_UP);
+  handler.setInputAction(end, C.ScreenSpaceEventType.RIGHT_UP_OUTSIDE);
+  handler.setInputAction(end, C.ScreenSpaceEventType.MIDDLE_UP_OUTSIDE);
   _panHandler = handler;
 }
 
@@ -310,7 +519,10 @@ export function flyToCluster(
 ) {
   if (!_viewer) return;
   const C = window.Cesium;
+  // Return to free camera before flying — cluster view must not inherit a stale
+  // lookAtTransform from landmark orbit or a partial drag.
   clearOrbitPivot();
+  ensureCameraControls();
   const target = C.Cartesian3.fromDegrees(lng, lat, 0);
   const camPos = orbitCameraPosition(target, heightM, headingDeg, pitchDeg);
   _viewer.camera.flyTo({
@@ -322,6 +534,7 @@ export function flyToCluster(
     },
     duration: 2.2,
     easingFunction: C.EasingFunction.CUBIC_IN_OUT,
+    complete: () => ensureCameraControls(),
   });
 }
 
@@ -330,6 +543,7 @@ export function flyToAerial() {
   if (!_viewer) return;
   const C = window.Cesium;
   clearOrbitPivot();
+  ensureCameraControls();
   const d = DUBAI_AERIAL;
   _viewer.camera.flyTo({
     destination: C.Cartesian3.fromDegrees(d.lng, d.lat, d.height),
@@ -340,6 +554,7 @@ export function flyToAerial() {
     },
     duration: 2.0,
     easingFunction: C.EasingFunction.CUBIC_IN_OUT,
+    complete: () => ensureCameraControls(),
   });
 }
 
@@ -375,7 +590,7 @@ export function centerGlobeOnDubai(): Promise<void> {
       orientation: { heading: 0, pitch: C.Math.toRadians(-90), roll: 0 },
       duration: 2.5,
       easingFunction: C.EasingFunction.CUBIC_IN_OUT,
-      complete: () => resolve(),
+      complete: () => { ensureCameraControls(); resolve(); },
     });
   });
 }
@@ -410,7 +625,7 @@ export function flyToDubaiEntry(): Promise<void> {
           },
           duration: 1.6,
           easingFunction: C.EasingFunction.CUBIC_IN_OUT,
-          complete: () => resolve(),
+          complete: () => { ensureCameraControls(); resolve(); },
         });
       },
     });
@@ -431,7 +646,7 @@ export function goToGlobe(): Promise<void> {
       orientation: { heading: 0, pitch: C.Math.toRadians(-90), roll: 0 },
       duration: 3.0,
       easingFunction: C.EasingFunction.CUBIC_IN_OUT,
-      complete: () => resolve(),
+      complete: () => { ensureCameraControls(); resolve(); },
     });
   });
 }

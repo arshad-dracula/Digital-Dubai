@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { bindViewer, bootInSpace, installPan } from "../cesium/cameraControl";
+import { bindViewer, bootInSpace, installCameraControls } from "../cesium/cameraControl";
 
 /**
  * Mounts a Cesium.Viewer in the given container (Cesium comes from the
@@ -19,13 +19,12 @@ export function useCesiumViewer(containerRef: RefObject<HTMLDivElement>) {
     if (ionToken) C.Ion.defaultAccessToken = ionToken;
 
     const v = new C.Viewer(containerRef.current, {
-      // World terrain with animated water + vertex normals for shaded relief
-      // (matches the Dubai-RE-Digital-Twin reference). Needs an Ion token;
-      // falls back to the ellipsoid without one.
       ...(ionToken
         ? { terrain: C.Terrain.fromWorldTerrain({ requestWaterMask: true, requestVertexNormals: true }) }
         : {}),
-      msaaSamples: 4,
+      msaaSamples: 1,
+      requestRenderMode: true,
+      maximumRenderTimeChange: Infinity,
       timeline: false,
       animation: false,
       baseLayerPicker: false,
@@ -36,11 +35,19 @@ export function useCesiumViewer(containerRef: RefObject<HTMLDivElement>) {
       fullscreenButton: false,
       infoBox: false,
       selectionIndicator: false,
-      // Render Cesium's credit/attribution into a detached node so the
-      // logo + "Data attribution" strip never shows in the UI.
       creditContainer: document.createElement("div"),
     });
     v.scene.globe.depthTestAgainstTerrain = true;
+    // ── Performance: render at CSS resolution instead of full device-pixel
+    // ratio (a retina screen otherwise draws ~4× the pixels — the main FPS hit
+    // over the Gaussian-splat tilesets), with cheap FXAA for edge smoothing.
+    try {
+      v.useBrowserRecommendedResolution = false;
+      v.resolutionScale = 1.0;
+      if (v.scene.postProcessStages?.fxaa) v.scene.postProcessStages.fxaa.enabled = true;
+    } catch (e) {
+      console.warn("resolution/fxaa setup failed:", e);
+    }
     // Prevent the red "rendering stopped" overlay — tile load errors are non-fatal
     v.scene.renderError.addEventListener((_scene: any, err: any) => {
       console.warn("Cesium render error (non-fatal):", err?.message ?? err);
@@ -73,11 +80,19 @@ export function useCesiumViewer(containerRef: RefObject<HTMLDivElement>) {
     // Wire the camera-control module, boot in space, and install pan.
     bindViewer(v);
     bootInSpace();
-    installPan();
+    installCameraControls();
 
     viewerRef.current = v;
     setViewer(v);
     if (import.meta.env.DEV) (window as any).__viewer = v;
+
+    // Low-rate ticker: with requestRenderMode on, the scene is otherwise static
+    // when idle. ~12fps requestRender keeps the animated water/atmosphere alive
+    // at a fraction of continuous 60fps cost (camera interaction still renders
+    // at full rate via Cesium's input-driven requests).
+    const renderTicker = window.setInterval(() => {
+      if (!v.isDestroyed()) v.scene.requestRender();
+    }, 80);
 
     // optional extra splat layer via env URL (loads alongside, no zoom)
     const tilesetUrl = import.meta.env.VITE_CESIUM_TILESET_URL as string | undefined;
@@ -90,6 +105,7 @@ export function useCesiumViewer(containerRef: RefObject<HTMLDivElement>) {
     }
 
     return () => {
+      clearInterval(renderTicker);
       canvas.removeEventListener('contextmenu', onContextMenu);
       if (!v.isDestroyed()) v.destroy();
       viewerRef.current = null;

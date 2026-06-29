@@ -7,7 +7,7 @@ import { PeakHoursArea } from "../charts/PeakHoursArea";
 
 const CATEGORY_ICONS: Record<string, string> = {
   Restaurants: "🍽", Shopping: "🛍", Hotels: "🏨",
-  Attractions: "🎡", Transport: "🚇", Pharmacies: "⚕",
+  Attractions: "🎡", Transport: "🚇", Entertainment: "🎭",
 };
 
 function Stat({ label, value }: { label: string; value: string }) {

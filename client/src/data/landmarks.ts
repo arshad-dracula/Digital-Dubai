@@ -29,7 +29,6 @@ export const CATEGORY_ICONS: Record<string, string> = {
   Restaurants: "🍽",
   Transport: "🚉",
   Entertainment: "🎭",
-  Pharmacies: "💊",
 };
 
 /**

@@ -1,27 +1,28 @@
 import { useVenueStore } from "../../store/venueStore";
 
 /**
- * Globe › Dubai › Cluster breadcrumb. Parent levels are clickable to fly
- * back out; the current level is highlighted teal and inert.
+ * Globe › Dubai › Cluster › Landmark breadcrumb. Parent levels are clickable
+ * to fly back out; the current level is highlighted teal and inert.
  */
 export function Breadcrumb() {
   const phase = useVenueStore((s) => s.phase);
   const activeCluster = useVenueStore((s) => s.activeCluster);
+  const activeLandmark = useVenueStore((s) => s.activeLandmark);
   const setActiveCluster = useVenueStore((s) => s.setActiveCluster);
+  const setActiveLandmark = useVenueStore((s) => s.setActiveLandmark);
   const setPhase = useVenueStore((s) => s.setPhase);
   const setAppReady = useVenueStore((s) => s.setAppReady);
 
   // Nothing to show while still on the globe entry scene.
   if (phase !== "aerial") return null;
 
-  // Flip back to the globe phase; GlobeEntry flies the camera out, restores
-  // globe lighting, and re-drops the marker.
   const backToGlobe = () => {
     setActiveCluster(null);
     setAppReady(false);
     setPhase("globe");
   };
   const backToDubai = () => setActiveCluster(null);
+  const backToCluster = () => setActiveLandmark(null);
 
   const sep = <span style={{ margin: "0 8px", color: "rgba(255,255,255,0.25)", fontSize: 10 }}>›</span>;
   const crumb = (label: string, onClick: () => void) => (
@@ -55,7 +56,9 @@ export function Breadcrumb() {
       {sep}
       {activeCluster ? crumb("Dubai", backToDubai) : current("Dubai")}
       {activeCluster && sep}
-      {activeCluster && current(activeCluster)}
+      {activeCluster && (activeLandmark ? crumb(activeCluster, backToCluster) : current(activeCluster))}
+      {activeLandmark && sep}
+      {activeLandmark && current(activeLandmark.name)}
     </div>
   );
 }

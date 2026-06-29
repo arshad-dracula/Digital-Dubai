@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from "recharts";
 import { useVenueStore } from "../../store/venueStore";
+import { useScenarioStore } from "../../store/scenarioStore";
 import { LANDMARKS } from "../../data/landmarks";
 import { CATEGORY_COLORS, fmtShort } from "../../types";
 
@@ -43,6 +44,7 @@ export function ClusterPanel({
 }) {
   const clusters = useVenueStore((s) => s.clusters);
   const setActiveLandmark = useVenueStore((s) => s.setActiveLandmark);
+  const openScenario = useScenarioStore((s) => s.setOpen);
   const [tab, setTab] = useState<"overview" | "top">("overview");
 
   const summary = clusters.find((c) => c.cluster === cluster);
@@ -69,6 +71,12 @@ export function ClusterPanel({
         <button onClick={onClose} className="absolute right-3 top-3 flex h-7 w-7 items-center justify-center rounded-full bg-white/10 text-sm text-gray-300 hover:bg-white/20 hover:text-white" aria-label="Close">✕</button>
         <div className="text-[10px] font-semibold uppercase tracking-wider text-gray-400">Cluster · {venueCount} venues</div>
         <h2 className="text-lg font-bold leading-tight text-white">{cluster}</h2>
+        <button
+          onClick={() => openScenario(true)}
+          className="mt-2 w-full rounded-lg border border-[#00D4AA]/50 bg-[#00D4AA]/10 py-1.5 text-[11px] font-semibold text-[#00D4AA] transition-colors hover:bg-[#00D4AA]/20"
+        >
+          🔮 Scenario Planner — predict growth
+        </button>
       </div>
 
       {/* tabs */}

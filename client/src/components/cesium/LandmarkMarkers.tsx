@@ -2,38 +2,37 @@ import { useEffect, useRef } from "react";
 import { useVenueStore } from "../../store/venueStore";
 import { useFilterStore } from "../../store/filterStore";
 import { useDebugStore } from "../../store/debugStore";
-import { setOrbitPivot, clearOrbitPivot, flyToCluster } from "../../cesium/cameraControl";
+import { clearOrbitPivot, flyToCluster, setOrbitPivot } from "../../cesium/cameraControl";
 import { CATEGORY_COLORS } from "../../types";
-import { LANDMARKS, CATEGORY_ICONS, getLandmarkCategories } from "../../data/landmarks";
+import { LANDMARKS, getLandmarkCategories } from "../../data/landmarks";
 
-const fmtK = (n: number) =>
-  n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : `${(n / 1_000).toFixed(0)}K`;
-
-// Teardrop pin with the category emoji icon on a white disc, color-coded by
-// the venue's primary category.
-function makePinSvg(color: string, icon: string): string {
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="56" viewBox="0 0 40 56">
+// Marker: a glowing category-coloured dot at the top with a vertical stem that
+// fades out toward the bottom (anchored at the dot, hanging down to the ground).
+function makeGlowDotSvg(color: string): string {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="34" height="74" viewBox="0 0 34 74">
     <defs>
-      <filter id="s" x="-30%" y="-30%" width="160%" height="160%">
-        <feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#000" flood-opacity="0.5"/>
-      </filter>
+      <radialGradient id="g" cx="50%" cy="50%" r="50%">
+        <stop offset="0%" stop-color="${color}" stop-opacity="0.55"/>
+        <stop offset="55%" stop-color="${color}" stop-opacity="0.18"/>
+        <stop offset="100%" stop-color="${color}" stop-opacity="0"/>
+      </radialGradient>
+      <linearGradient id="stem" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="${color}" stop-opacity="0.95"/>
+        <stop offset="100%" stop-color="${color}" stop-opacity="0"/>
+      </linearGradient>
     </defs>
-    <g filter="url(#s)">
-      <circle cx="20" cy="18" r="16" fill="${color}" stroke="white" stroke-width="2.5"/>
-      <path d="M12,30 Q11,34 20,52 Q29,34 28,30 Q24.5,33 20,33.5 Q15.5,33 12,30Z" fill="${color}"/>
-    </g>
-    <circle cx="20" cy="18" r="11" fill="white" opacity="0.95"/>
-    <text x="20" y="19" font-size="14" text-anchor="middle" dominant-baseline="central">${icon}</text>
+    <rect x="15.2" y="17" width="3.6" height="57" fill="url(#stem)"/>
+    <circle cx="17" cy="17" r="16" fill="url(#g)"/>
+    <circle cx="17" cy="17" r="6.5" fill="${color}" stroke="white" stroke-width="2"/>
   </svg>`;
 }
 
 const PIN_CACHE = new Map<string, string>();
-function getPinUrl(color: string, icon: string): string {
-  const key = `${color}|${icon}`;
-  if (!PIN_CACHE.has(key)) {
-    PIN_CACHE.set(key, `data:image/svg+xml,${encodeURIComponent(makePinSvg(color, icon))}`);
+function getPinUrl(color: string): string {
+  if (!PIN_CACHE.has(color)) {
+    PIN_CACHE.set(color, `data:image/svg+xml,${encodeURIComponent(makeGlowDotSvg(color))}`);
   }
-  return PIN_CACHE.get(key)!;
+  return PIN_CACHE.get(color)!;
 }
 
 const CATEGORY_COLORS_MAP: Record<string, string> = {
@@ -81,13 +80,14 @@ export function LandmarkMarkers({ viewer }: { viewer: any }) {
         landmarkDistFactor * Math.max(lm.heightM, 100)
       );
       clearOrbitPivot();
-      const pinPivot = C.Cartesian3.fromDegrees(lm.lng, lm.lat, 0);
       viewer.camera.flyToBoundingSphere(
         new C.BoundingSphere(center, Math.max(lm.heightM * 1.5, 150)),
         {
           duration: 1.8,
           offset: hpr,
-          complete: () => { if (!viewer.isDestroyed()) setOrbitPivot(pinPivot); },
+          complete: () => {
+            if (!viewer.isDestroyed()) setOrbitPivot(center, hpr);
+          },
         }
       );
       return;
@@ -119,10 +119,13 @@ export function LandmarkMarkers({ viewer }: { viewer: any }) {
       if (lm) setActiveLandmark(lm);
     }, C.ScreenSpaceEventType.LEFT_CLICK);
 
-    // hover cursor
+    // hover → surface the landmark's details (drives the floating 3D card)
     handler.setInputAction((movement: any) => {
       const picked = viewer.scene.pick(movement.endPosition);
-      viewer.scene.canvas.style.cursor = picked?.id?._landmark ? "pointer" : "default";
+      const lm = picked?.id?._landmark ?? null;
+      viewer.scene.canvas.style.cursor = lm ? "pointer" : "default";
+      const cur = useVenueStore.getState().hoveredLandmark;
+      if (cur?.id !== lm?.id) useVenueStore.getState().setHoveredLandmark(lm);
     }, C.ScreenSpaceEventType.MOUSE_MOVE);
 
     return () => {
@@ -167,49 +170,36 @@ export function LandmarkMarkers({ viewer }: { viewer: any }) {
       for (let i = 0; i < shown.length; i++) {
         const lm = shown[i];
         const color = CATEGORY_COLORS_MAP[lm.category] ?? "#607D8B";
-        const icon = CATEGORY_ICONS[lm.category] ?? "📍";
         const terrainH = terrainHeights[i] ?? 0;
         const alt = terrainH + Math.max(lm.heightM + 15, MIN_PIN_ALT);
         const pos = C.Cartesian3.fromDegrees(lm.lng, lm.lat, alt);
 
+        // glowing dot at the roof point with a fading stem hanging below it
         bb.add({
           position: pos,
-          image: getPinUrl(color, icon),
-          width: 40,
-          height: 56,
-          verticalOrigin: C.VerticalOrigin.BOTTOM,
+          image: getPinUrl(color),
+          width: 34,
+          height: 74,
+          verticalOrigin: C.VerticalOrigin.TOP,
+          pixelOffset: new C.Cartesian2(0, -17),
           disableDepthTestDistance: Number.POSITIVE_INFINITY,
           id: { _landmark: lm },
         });
 
+        // name pill above the dot, with a leading colour dot
         lbl.add({
           position: pos,
           id: { _landmark: lm },
           text: lm.name,
-          font: "600 12px ui-sans-serif, system-ui",
+          font: "600 12px 'Poppins', ui-sans-serif, system-ui",
           fillColor: C.Color.WHITE,
           showBackground: true,
-          backgroundColor: C.Color.fromCssColorString("#0d1117").withAlpha(0.92),
-          backgroundPadding: new C.Cartesian2(8, 5),
-          pixelOffset: new C.Cartesian2(0, -68),
+          backgroundColor: C.Color.fromCssColorString("#0d1117").withAlpha(0.9),
+          backgroundPadding: new C.Cartesian2(10, 6),
+          pixelOffset: new C.Cartesian2(0, -26),
           verticalOrigin: C.VerticalOrigin.BOTTOM,
           disableDepthTestDistance: Number.POSITIVE_INFINITY,
-          scaleByDistance: new C.NearFarScalar(200, 1.1, 3000, 0.7),
-        });
-
-        lbl.add({
-          position: pos,
-          id: { _landmark: lm },
-          text: `AED ${fmtK(lm.totalSpend)}`,
-          font: "700 11px ui-sans-serif, system-ui",
-          fillColor: C.Color.fromCssColorString(color),
-          showBackground: true,
-          backgroundColor: C.Color.fromCssColorString("#0d1117").withAlpha(0.92),
-          backgroundPadding: new C.Cartesian2(8, 4),
-          pixelOffset: new C.Cartesian2(0, -50),
-          verticalOrigin: C.VerticalOrigin.BOTTOM,
-          disableDepthTestDistance: Number.POSITIVE_INFINITY,
-          scaleByDistance: new C.NearFarScalar(200, 1.1, 3000, 0.7),
+          scaleByDistance: new C.NearFarScalar(200, 1.1, 4000, 0.65),
         });
       }
       viewer.scene.requestRender?.();

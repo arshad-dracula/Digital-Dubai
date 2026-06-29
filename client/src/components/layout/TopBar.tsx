@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useVenueStore } from "../../store/venueStore";
 import { useFilterStore } from "../../store/filterStore";
+import { useScenarioStore } from "../../store/scenarioStore";
 import { LANDMARKS, getLandmarkCategories } from "../../data/landmarks";
 import { fmtShort } from "../../types";
 import { Breadcrumb } from "./Breadcrumb";
@@ -35,6 +36,7 @@ export function TopBar({ onExpandChange }: { onExpandChange?: (expanded: boolean
   const clusters = useVenueStore((s) => s.clusters);
   const activeCluster = useVenueStore((s) => s.activeCluster);
   const categoryFilter = useFilterStore((s) => s.filters.categories);
+  const projFactor = useScenarioStore((s) => s.projFactor);
   const [kpiOpen, setKpiOpen] = useState(true);
 
   const toggleKpi = () => {
@@ -48,8 +50,10 @@ export function TopBar({ onExpandChange }: { onExpandChange?: (expanded: boolean
     ? clusters.find((c) => c.cluster === activeCluster) ?? null
     : null;
 
-  const totalSpend = clusterSummary?.total_spend ?? summary?.total_spend ?? 0;
-  const txCount = clusterSummary?.tx_count ?? summary?.tx_count ?? 0;
+  // Scale by the live scenario projection (1 when none) so KPIs grow with playback.
+  const pf = activeCluster ? projFactor : 1;
+  const totalSpend = (clusterSummary?.total_spend ?? summary?.total_spend ?? 0) * pf;
+  const txCount = Math.round((clusterSummary?.tx_count ?? summary?.tx_count ?? 0) * pf);
   const avgTicket = clusterSummary?.avg_ticket ?? summary?.avg_ticket ?? 0;
   const topNat = clusterSummary?.top_nationality ?? summary?.top_nationality ?? "—";
 

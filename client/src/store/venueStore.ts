@@ -13,6 +13,7 @@ interface VenueStore {
   hoveredCluster: string | null;
   activeVenue: AggregatedVenue | null;
   activeLandmark: Landmark | null;
+  hoveredLandmark: Landmark | null;
   loading: boolean;
   /** Cinematic scene phase. Starts on the globe; entering flies into Dubai. */
   phase: ScenePhase;
@@ -25,6 +26,7 @@ interface VenueStore {
   setHoveredCluster: (c: string | null) => void;
   setActiveVenue: (v: AggregatedVenue | null) => void;
   setActiveLandmark: (l: Landmark | null) => void;
+  setHoveredLandmark: (l: Landmark | null) => void;
   /** Select a venue and its cluster together (marker click). */
   selectVenue: (v: AggregatedVenue) => void;
   setLoading: (l: boolean) => void;
@@ -40,6 +42,7 @@ export const useVenueStore = create<VenueStore>((set) => ({
   hoveredCluster: null,
   activeVenue: null,
   activeLandmark: null,
+  hoveredLandmark: null,
   loading: false,
   phase: "globe",
   appReady: false,
@@ -50,6 +53,7 @@ export const useVenueStore = create<VenueStore>((set) => ({
   setHoveredCluster: (hoveredCluster) => set({ hoveredCluster }),
   setActiveVenue: (activeVenue) => set({ activeVenue }),
   setActiveLandmark: (activeLandmark) => set({ activeLandmark }),
+  setHoveredLandmark: (hoveredLandmark) => set({ hoveredLandmark }),
   selectVenue: (venue) => set({ activeCluster: venue.cluster, activeVenue: venue }),
   setLoading: (loading) => set({ loading }),
   setPhase: (phase) => set({ phase }),

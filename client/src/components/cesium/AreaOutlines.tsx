@@ -1,37 +1,116 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { clearOrbitPivot } from "../../cesium/cameraControl";
+import { pickGroundLngLat } from "../../cesium/pickGround";
 import { useVenueStore } from "../../store/venueStore";
 import { useDebugStore } from "../../store/debugStore";
 import { CLUSTER_AREAS } from "../../types";
 
 type Ring = [number, number][];
 
+function ringBBox(ring: Ring) {
+  let minLng = Infinity, maxLng = -Infinity, minLat = Infinity, maxLat = -Infinity;
+  for (const [lng, lat] of ring) {
+    minLng = Math.min(minLng, lng);
+    maxLng = Math.max(maxLng, lng);
+    minLat = Math.min(minLat, lat);
+    maxLat = Math.max(maxLat, lat);
+  }
+  return { minLng, maxLng, minLat, maxLat };
+}
+
+function ringBBoxArea(ring: Ring): number {
+  const { minLng, maxLng, minLat, maxLat } = ringBBox(ring);
+  return (maxLng - minLng) * (maxLat - minLat);
+}
+
+/** Reject Nominatim results that cover an entire emirate (breaks picking + visuals). */
+function isReasonableClusterRing(ring: Ring): boolean {
+  if (ring.length < 3 || ring.length > 800) return false;
+  const { minLng, maxLng, minLat, maxLat } = ringBBox(ring);
+  const spanLng = maxLng - minLng;
+  const spanLat = maxLat - minLat;
+  return spanLng <= 0.22 && spanLat <= 0.22 && spanLng >= 0.008 && spanLat >= 0.008;
+}
+
+function ringFromGeoJsonGeometry(geometry: { type: string; coordinates: unknown }): Ring | null {
+  const { type, coordinates } = geometry;
+  if (type === "Polygon") {
+    const ring = (coordinates as number[][][])[0].map(
+      ([lng, lat]) => [lng, lat] as [number, number],
+    );
+    return isReasonableClusterRing(ring) ? ring : null;
+  }
+  if (type === "MultiPolygon") {
+    const rings = (coordinates as number[][][][]).map((poly) =>
+      poly[0].map(([lng, lat]) => [lng, lat] as [number, number]),
+    );
+    rings.sort((a, b) => ringBBoxArea(b) - ringBBoxArea(a));
+    const ring = rings[0];
+    return ring && isReasonableClusterRing(ring) ? ring : null;
+  }
+  return null;
+}
+
+function pickBestOsmFeature(features: Array<{ properties?: Record<string, unknown>; geometry: { type: string; coordinates: unknown } }>) {
+  const scored = features
+    .map((f) => {
+      const cat = String(f.properties?.category ?? "");
+      const typ = String(f.properties?.type ?? "");
+      const osmType = String(f.properties?.osm_type ?? "");
+      let score = 0;
+      if (cat === "natural" && typ === "water") score -= 100;
+      if (typ === "residential" || typ === "suburb" || typ === "neighbourhood") score += 20;
+      if (osmType === "relation") score += 10;
+      const ring = ringFromGeoJsonGeometry(f.geometry);
+      if (ring) score += ringBBoxArea(ring) * 1000;
+      return { f, score, ring };
+    })
+    .filter((x) => x.ring)
+    .sort((a, b) => b.score - a.score);
+  return scored[0]?.ring ?? null;
+}
+
+async function fetchOSMRelationBoundary(relationId: number): Promise<Ring | null> {
+  try {
+    const url =
+      `https://nominatim.openstreetmap.org/lookup?` +
+      `osm_ids=R${relationId}&format=geojson&polygon_geojson=1`;
+    const r = await fetch(url, {
+      headers: { "Accept-Language": "en" },
+      signal: AbortSignal.timeout(12_000),
+    });
+    if (!r.ok) return null;
+    const gj = await r.json();
+    return pickBestOsmFeature(gj.features ?? []);
+  } catch {
+    return null;
+  }
+}
+
 async function fetchOSMBoundary(query: string): Promise<Ring | null> {
   if (!query) return null;
   try {
     const url =
       `https://nominatim.openstreetmap.org/search?` +
-      `q=${encodeURIComponent(query)}&format=geojson&polygon_geojson=1&countrycodes=ae&limit=1`;
+      `q=${encodeURIComponent(query)}&format=geojson&polygon_geojson=1&countrycodes=ae&limit=5`;
     const r = await fetch(url, {
       headers: { "Accept-Language": "en" },
-      signal: AbortSignal.timeout(10_000),
+      signal: AbortSignal.timeout(12_000),
     });
     if (!r.ok) return null;
     const gj = await r.json();
-    const feat = gj.features?.[0];
-    if (!feat) return null;
-    const { type, coordinates } = feat.geometry;
-    if (type === "Polygon") {
-      return (coordinates[0] as number[][]).map(([lng, lat]) => [lng, lat] as [number, number]);
-    }
-    if (type === "MultiPolygon") {
-      const rings = (coordinates as number[][][][]).map((poly) => poly[0]);
-      rings.sort((a, b) => b.length - a.length);
-      return rings[0].map(([lng, lat]) => [lng, lat] as [number, number]);
-    }
-    return null;
+    return pickBestOsmFeature(gj.features ?? []);
   } catch {
     return null;
   }
+}
+
+async function fetchClusterBoundary(def: (typeof CLUSTER_AREAS)[number]): Promise<Ring | null> {
+  if (def.osmRelationId) {
+    const byRelation = await fetchOSMRelationBoundary(def.osmRelationId);
+    if (byRelation) return byRelation;
+  }
+  return fetchOSMBoundary(def.osmQuery);
 }
 
 function pip(lng: number, lat: number, ring: Ring): boolean {
@@ -43,6 +122,10 @@ function pip(lng: number, lat: number, ring: Ring): boolean {
       inside = !inside;
   }
   return inside;
+}
+
+function ringsKey(rings: Ring[]): string {
+  return rings.map((r) => r.map(([lng, lat]) => `${lng.toFixed(5)},${lat.toFixed(5)}`).join(";")).join("|");
 }
 
 export function AreaOutlines({ viewer }: { viewer: any }) {
@@ -61,166 +144,206 @@ export function AreaOutlines({ viewer }: { viewer: any }) {
   const handlerRef = useRef<any>(null);
   const pointerLeaveRef = useRef<((e: any) => void) | null>(null);
   const ringsRef = useRef<Ring[]>(CLUSTER_AREAS.map((a) => a.fallback));
-  const [rings, setRings] = useState<Ring[]>(CLUSTER_AREAS.map((a) => a.fallback));
+  const hoveredRef = useRef<string | null>(null);
+  const fillAlphaRef = useRef(fillAlpha);
 
-  // Apply drawn polygon overrides whenever drawnPolygons changes
-  const effectiveRings = CLUSTER_AREAS.map((def, i) =>
-    drawnPolygons[def.displayName] ?? rings[i]
+  const [osmRings, setOsmRings] = useState<Ring[]>(() => CLUSTER_AREAS.map((a) => a.fallback));
+
+  const effectiveRings = useMemo(
+    () => CLUSTER_AREAS.map((def, i) => drawnPolygons[def.displayName] ?? osmRings[i]),
+    [osmRings, drawnPolygons],
   );
+  const effectiveRingsKey = useMemo(() => ringsKey(effectiveRings), [effectiveRings]);
 
-  // Fetch OSM boundaries sequentially
+  useEffect(() => { fillAlphaRef.current = fillAlpha; }, [fillAlpha]);
+
+  // Fetch OSM boundaries sequentially (rate-limit friendly).
   useEffect(() => {
     let cancelled = false;
     (async () => {
       const results: Ring[] = CLUSTER_AREAS.map((a) => a.fallback);
       for (let i = 0; i < CLUSTER_AREAS.length; i++) {
         if (cancelled) return;
-        const ring = await fetchOSMBoundary(CLUSTER_AREAS[i].osmQuery);
+        const ring = await fetchClusterBoundary(CLUSTER_AREAS[i]);
         if (ring && ring.length >= 3) results[i] = ring;
         if (i < CLUSTER_AREAS.length - 1) await new Promise((r) => setTimeout(r, 1250));
       }
-      if (!cancelled) {
-        ringsRef.current = [...results];
-        setRings([...results]);
-      }
+      if (!cancelled) setOsmRings([...results]);
     })();
     return () => { cancelled = true; };
   }, []);
 
   useEffect(() => { ringsRef.current = effectiveRings; }, [effectiveRings]);
 
-  // Rebuild zone entities
+  const applyHoverVisual = (displayName: string | null, alpha: number) => {
+    if (!displayName) return;
+    const entry = entitiesRef.current.get(displayName);
+    if (!entry) return;
+    const col = entry.area._zoneColor;
+    entry.area.polygon.material = col.withAlpha(alpha);
+    if (entry.label.label) {
+      entry.label.label.fillColor = alpha > fillAlphaRef.current + 0.05 ? col : window.Cesium.Color.WHITE;
+    }
+  };
+
+  const setHover = (displayName: string | null) => {
+    const clusterName = displayName
+      ? CLUSTER_AREAS.find((a) => a.displayName === displayName)?.cluster ?? null
+      : null;
+    if (useVenueStore.getState().hoveredCluster !== clusterName) {
+      useVenueStore.getState().setHoveredCluster(clusterName);
+    }
+    if (hoveredRef.current === displayName) return;
+
+    if (hoveredRef.current) {
+      applyHoverVisual(hoveredRef.current, fillAlphaRef.current);
+    }
+    hoveredRef.current = displayName;
+    if (displayName) {
+      applyHoverVisual(displayName, 0.30);
+    }
+    if (viewer && !viewer.isDestroyed()) {
+      viewer.scene.canvas.style.cursor = displayName ? "pointer" : "default";
+      viewer.scene.requestRender?.();
+    }
+  };
+
+  // Create entities once per viewer; update geometry when rings change.
   useEffect(() => {
     if (!viewer) return;
     const C = window.Cesium;
     const entities = entitiesRef.current;
 
-    if (!viewer.isDestroyed()) {
-      for (const { area, label } of entities.values()) {
-        viewer.entities.remove(area);
-        viewer.entities.remove(label);
+    const rebuildEntities = entities.size === 0;
+    if (rebuildEntities) {
+      if (!viewer.isDestroyed()) {
+        for (const { area, label } of entities.values()) {
+          viewer.entities.remove(area);
+          viewer.entities.remove(label);
+        }
+      }
+      entities.clear();
+
+      const vs = useVenueStore.getState();
+      const initialShow = vs.phase === "aerial" && !vs.activeCluster;
+
+      for (let i = 0; i < CLUSTER_AREAS.length; i++) {
+        const def = CLUSTER_AREAS[i];
+        const ring = effectiveRings[i];
+        const positions = C.Cartesian3.fromDegreesArray(ring.flat());
+        const centerLng = ring.reduce((a, p) => a + p[0], 0) / ring.length;
+        const centerLat = ring.reduce((a, p) => a + p[1], 0) / ring.length;
+        const zoneColor = C.Color.fromCssColorString(def.color);
+        const h = overlayHeight;
+
+        const area = viewer.entities.add({
+          name: def.displayName,
+          show: initialShow,
+          polygon: {
+            hierarchy: h > 0
+              ? C.Cartesian3.fromDegreesArrayHeights(ring.flatMap(([lng, lat]) => [lng, lat, h]))
+              : positions,
+            material: zoneColor.withAlpha(fillAlphaRef.current),
+            outline: false,
+            height: h,
+            heightReference: h > 0 ? undefined : C.HeightReference.CLAMP_TO_GROUND,
+            extrudedHeight: h > 0 ? h + 1 : undefined,
+          },
+          polyline: {
+            positions: h > 0
+              ? C.Cartesian3.fromDegreesArrayHeights(ring.flatMap(([lng, lat]) => [lng, lat, h]))
+              : [...positions, positions[0]],
+            width: 2.5,
+            material: zoneColor,
+            clampToGround: h === 0,
+          },
+        });
+        area._clusterName = def.cluster;
+        area._displayName = def.displayName;
+        area._areaIndex = i;
+        area._zoneColor = zoneColor;
+
+        const label = viewer.entities.add({
+          position: C.Cartesian3.fromDegrees(centerLng, centerLat, Math.max(h + 60, 60)),
+          show: initialShow,
+          label: def.hideLabel ? undefined : {
+            text: def.displayName,
+            font: "700 15px 'Poppins', system-ui, sans-serif",
+            fillColor: C.Color.WHITE,
+            style: C.LabelStyle.FILL_AND_OUTLINE,
+            outlineColor: C.Color.fromCssColorString("#0d1117").withAlpha(0.9),
+            outlineWidth: 4,
+            showBackground: false,
+            show: true,
+            disableDepthTestDistance: Number.POSITIVE_INFINITY,
+          },
+        });
+        label._areaIndex = i;
+        entities.set(def.displayName, { area, label });
+      }
+    } else {
+      // Update polygon geometry in place — avoids tearing down hover state.
+      for (let i = 0; i < CLUSTER_AREAS.length; i++) {
+        const def = CLUSTER_AREAS[i];
+        const entry = entities.get(def.displayName);
+        if (!entry) continue;
+        const ring = effectiveRings[i];
+        const positions = C.Cartesian3.fromDegreesArray(ring.flat());
+        const centerLng = ring.reduce((a, p) => a + p[0], 0) / ring.length;
+        const centerLat = ring.reduce((a, p) => a + p[1], 0) / ring.length;
+        const h = overlayHeight;
+        const isHovered = hoveredRef.current === def.displayName;
+
+        entry.area.polygon.hierarchy = h > 0
+          ? C.Cartesian3.fromDegreesArrayHeights(ring.flatMap(([lng, lat]) => [lng, lat, h]))
+          : positions;
+        entry.area.polygon.height = h;
+        entry.area.polygon.heightReference = h > 0 ? undefined : C.HeightReference.CLAMP_TO_GROUND;
+        entry.area.polygon.extrudedHeight = h > 0 ? h + 1 : undefined;
+        entry.area.polygon.material = entry.area._zoneColor.withAlpha(
+          isHovered ? 0.30 : fillAlphaRef.current,
+        );
+        entry.area.polyline.positions = h > 0
+          ? C.Cartesian3.fromDegreesArrayHeights(ring.flatMap(([lng, lat]) => [lng, lat, h]))
+          : [...positions, positions[0]];
+        entry.area.polyline.clampToGround = h === 0;
+        entry.label.position = C.Cartesian3.fromDegrees(centerLng, centerLat, Math.max(h + 60, 60));
       }
     }
-    entities.clear();
+
+    viewer.scene.requestRender?.();
+  }, [viewer, effectiveRingsKey, overlayHeight]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Refresh base fill alpha when the debug slider changes (preserve hover).
+  useEffect(() => {
+    for (const [name, { area, label }] of entitiesRef.current) {
+      const isHovered = hoveredRef.current === name;
+      area.polygon.material = area._zoneColor.withAlpha(isHovered ? 0.30 : fillAlpha);
+      if (label.label) {
+        label.label.fillColor = isHovered ? area._zoneColor : window.Cesium.Color.WHITE;
+      }
+    }
+    viewer?.scene.requestRender?.();
+  }, [viewer, fillAlpha]);
+
+  // Persistent hover / click handler — never recreated on ring updates.
+  useEffect(() => {
+    if (!viewer) return;
+    const C = window.Cesium;
+
     handlerRef.current?.destroy();
     if (pointerLeaveRef.current && !viewer.isDestroyed()) {
       viewer.scene.canvas.removeEventListener("pointerleave", pointerLeaveRef.current);
-      pointerLeaveRef.current = null;
     }
-
-    // Newly built entities must respect the current cluster state — this
-    // effect re-runs on any render (effectiveRings is a fresh array), e.g.
-    // when the KPI row toggles, so default-true show would resurface outlines.
-    const vs = useVenueStore.getState();
-    const initialShow = vs.phase === "aerial" && !vs.activeCluster;
-
-    for (let i = 0; i < CLUSTER_AREAS.length; i++) {
-      const def = CLUSTER_AREAS[i];
-      const ring = effectiveRings[i];
-      const positions = C.Cartesian3.fromDegreesArray(ring.flat());
-      const centerLng = ring.reduce((a, p) => a + p[0], 0) / ring.length;
-      const centerLat = ring.reduce((a, p) => a + p[1], 0) / ring.length;
-      const zoneColor = C.Color.fromCssColorString(def.color);
-      const h = overlayHeight;
-
-      const area = viewer.entities.add({
-        name: def.displayName,
-        show: initialShow,
-        polygon: {
-          hierarchy: h > 0
-            ? C.Cartesian3.fromDegreesArrayHeights(ring.flatMap(([lng, lat]) => [lng, lat, h]))
-            : positions,
-          material: zoneColor.withAlpha(fillAlpha),
-          outline: false,
-          height: h,
-          heightReference: h > 0 ? undefined : C.HeightReference.CLAMP_TO_GROUND,
-          extrudedHeight: h > 0 ? h + 1 : undefined,
-        },
-        polyline: {
-          positions: h > 0
-            ? C.Cartesian3.fromDegreesArrayHeights(ring.flatMap(([lng, lat]) => [lng, lat, h]))
-            : [...positions, positions[0]],
-          width: 2.5,
-          material: zoneColor,
-          clampToGround: h === 0,
-        },
-      });
-      area._clusterName = def.cluster;
-      area._displayName = def.displayName;
-      area._areaIndex = i;
-      area._zoneColor = zoneColor;
-
-      const label = viewer.entities.add({
-        position: C.Cartesian3.fromDegrees(centerLng, centerLat, Math.max(h + 60, 60)),
-        show: initialShow,
-        label: def.hideLabel ? undefined : {
-          text: def.displayName,
-          // Match the chart titles' font (Poppins, bold). No background pill —
-          // a subtle dark outline keeps it legible over imagery.
-          font: "700 15px 'Poppins', system-ui, sans-serif",
-          fillColor: C.Color.WHITE,
-          style: C.LabelStyle.FILL_AND_OUTLINE,
-          outlineColor: C.Color.fromCssColorString("#0d1117").withAlpha(0.9),
-          outlineWidth: 4,
-          showBackground: false,
-          show: true,
-          disableDepthTestDistance: Number.POSITIVE_INFINITY,
-        },
-      });
-      label._areaIndex = i;
-      entities.set(def.displayName, { area, label });
-    }
-
-    const globePick = (screenPos: any): [number, number] | null => {
-      const ray = viewer.camera.getPickRay(screenPos);
-      if (!ray) return null;
-      const cartesian = viewer.scene.globe.pick(ray, viewer.scene);
-      if (!cartesian) return null;
-      const cart = C.Cartographic.fromCartesian(cartesian);
-      return [C.Math.toDegrees(cart.longitude), C.Math.toDegrees(cart.latitude)];
-    };
 
     const hitTest = (screenPos: any): { displayName: string; cluster: string } | null => {
-      const pt = globePick(screenPos);
+      const pt = pickGroundLngLat(viewer, screenPos);
       if (!pt) return null;
       for (let i = 0; i < CLUSTER_AREAS.length; i++) {
         if (pip(pt[0], pt[1], ringsRef.current[i]))
           return { displayName: CLUSTER_AREAS[i].displayName, cluster: CLUSTER_AREAS[i].cluster };
       }
       return null;
-    };
-
-    let hovered: string | null = null;
-    const setHover = (displayName: string | null) => {
-      // Keep the store's hoveredCluster in sync FIRST, before the closure-based
-      // early-return below. The effect can rebuild (resetting `hovered` to null)
-      // while the store still holds the last cluster — gating the store update
-      // on the local `hovered` would then leave a stale tooltip that never clears.
-      const clusterName = displayName
-        ? CLUSTER_AREAS.find((a) => a.displayName === displayName)?.cluster ?? null
-        : null;
-      if (useVenueStore.getState().hoveredCluster !== clusterName) {
-        useVenueStore.getState().setHoveredCluster(clusterName);
-      }
-      if (hovered === displayName) return;
-      if (hovered) {
-        const prev = entities.get(hovered);
-        if (prev) {
-          const col = prev.area._zoneColor;
-          prev.area.polygon.material = col.withAlpha(fillAlpha);
-          if (prev.label.label) prev.label.label.fillColor = C.Color.WHITE;
-        }
-      }
-      hovered = displayName;
-      if (displayName) {
-        const cur = entities.get(displayName);
-        if (cur) {
-          const col = cur.area._zoneColor;
-          cur.area.polygon.material = col.withAlpha(0.30);
-          if (cur.label.label) cur.label.label.fillColor = col;
-        }
-      }
-      viewer.scene.canvas.style.cursor = displayName ? "pointer" : "default";
     };
 
     const handler = new C.ScreenSpaceEventHandler(viewer.scene.canvas);
@@ -232,9 +355,6 @@ export function AreaOutlines({ viewer }: { viewer: any }) {
       setHover(hit?.displayName ?? null);
     }, C.ScreenSpaceEventType.MOUSE_MOVE);
 
-    // Clear the hover (and its tooltip) when the pointer leaves the canvas
-    // entirely — Cesium's MOUSE_MOVE doesn't fire once the cursor is over a
-    // UI panel or off-window, so the tooltip would otherwise stick.
     const onPointerLeave = () => setHover(null);
     viewer.scene.canvas.addEventListener("pointerleave", onPointerLeave);
     pointerLeaveRef.current = onPointerLeave;
@@ -242,36 +362,50 @@ export function AreaOutlines({ viewer }: { viewer: any }) {
     handler.setInputAction((e: any) => {
       const { drawingZone: dz } = useDebugStore.getState();
       if (dz) {
-        const pt = globePick(e.position);
+        const pt = pickGroundLngLat(viewer, e.position);
         if (pt) addDrawingPoint(pt);
         return;
       }
       if (useVenueStore.getState().activeCluster) return;
 
-      // Primary: entity pick (label or polygon entity directly clicked)
+      const geoHit = hitTest(e.position);
+      if (geoHit) {
+        setHover(null);
+        setActiveCluster(geoHit.cluster);
+        return;
+      }
+
       const picked = viewer.scene.pick(e.position);
       const entityCluster = picked?.id?._clusterName as string | undefined;
-
-      // Fallback: globe-pick + PIP test
-      const hit = entityCluster
-        ? CLUSTER_AREAS.find(a => a.cluster === entityCluster) ?? null
-        : null;
-      const zone = hit
-        ? { displayName: hit.displayName, cluster: hit.cluster }
-        : hitTest(e.position);
-
-      if (zone) {
+      if (entityCluster) {
         setHover(null);
-        // Don't reframe the camera here — flyToCluster handles the zoom-in and
-        // sets the orbit pivot in its complete callback. Setting lookAt now puts
-        // the camera in a local frame, making the subsequent flyTo swing out.
-        setActiveCluster(zone.cluster);
+        setActiveCluster(entityCluster);
       }
     }, C.ScreenSpaceEventType.LEFT_CLICK);
 
     handlerRef.current = handler;
-    viewer.scene.requestRender?.();
-  }, [viewer, effectiveRings, fillAlpha, overlayHeight, setActiveCluster, addDrawingPoint]);
+
+    return () => {
+      handler.destroy();
+      if (!viewer.isDestroyed() && pointerLeaveRef.current) {
+        viewer.scene.canvas.removeEventListener("pointerleave", pointerLeaveRef.current);
+        pointerLeaveRef.current = null;
+      }
+    };
+  }, [viewer, setActiveCluster, addDrawingPoint]);
+
+  // Entering draw mode: reset orbit pivot and lock rotation so clicks stay accurate.
+  useEffect(() => {
+    if (!viewer || viewer.isDestroyed() || !drawingZone) return;
+    clearOrbitPivot();
+    const controller = viewer.scene.screenSpaceCameraController;
+    const prevRotate = controller.enableRotate;
+    controller.enableRotate = false;
+    return () => {
+      if (viewer.isDestroyed()) return;
+      controller.enableRotate = prevRotate;
+    };
+  }, [viewer, drawingZone]);
 
   // Drawing preview: update polyline as points accumulate
   useEffect(() => {
@@ -279,7 +413,6 @@ export function AreaOutlines({ viewer }: { viewer: any }) {
     const C = window.Cesium;
     const preview = drawPreviewRef.current;
 
-    // Clean up old preview
     if (preview.line) { viewer.entities.remove(preview.line); preview.line = null; }
     for (const d of preview.dots) viewer.entities.remove(d);
     preview.dots = [];
@@ -292,7 +425,7 @@ export function AreaOutlines({ viewer }: { viewer: any }) {
 
     viewer.scene.canvas.style.cursor = "crosshair";
 
-    const pts = drawingPoints.map(([lng, lat]) => C.Cartesian3.fromDegrees(lng, lat, overlayHeight + 5));
+    const pts = drawingPoints.map(([lng, lat]) => C.Cartesian3.fromDegrees(lng, lat));
     const closedPts = drawingPoints.length >= 3 ? [...pts, pts[0]] : pts;
 
     preview.line = viewer.entities.add({
@@ -300,14 +433,21 @@ export function AreaOutlines({ viewer }: { viewer: any }) {
         positions: closedPts,
         width: 2,
         material: C.Color.YELLOW.withAlpha(0.85),
-        clampToGround: overlayHeight === 0,
+        clampToGround: true,
       },
     });
 
-    for (const pt of pts) {
+    for (const [lng, lat] of drawingPoints) {
       preview.dots.push(viewer.entities.add({
-        position: pt,
-        point: { pixelSize: 8, color: C.Color.YELLOW, outlineColor: C.Color.WHITE, outlineWidth: 1.5 },
+        position: C.Cartesian3.fromDegrees(lng, lat),
+        point: {
+          pixelSize: 8,
+          color: C.Color.YELLOW,
+          outlineColor: C.Color.WHITE,
+          outlineWidth: 1.5,
+          heightReference: C.HeightReference.CLAMP_TO_GROUND,
+          disableDepthTestDistance: Number.POSITIVE_INFINITY,
+        },
       }));
     }
 
@@ -318,20 +458,19 @@ export function AreaOutlines({ viewer }: { viewer: any }) {
       for (const d of preview.dots) viewer.entities.remove(d);
       preview.dots = [];
     };
-  }, [viewer, drawingZone, drawingPoints, overlayHeight]);
+  }, [viewer, drawingZone, drawingPoints]);
 
-  // Show / hide on cluster activation and scene phase. Outlines only
-  // appear in the aerial view with no cluster selected (hidden on the globe).
+  // Show / hide on cluster activation and scene phase.
   useEffect(() => {
     const show = phase === "aerial" && !activeCluster;
     for (const { area, label } of entitiesRef.current.values()) {
       area.show = show;
       label.show = show;
     }
+    if (!show) setHover(null);
     viewer?.scene.requestRender?.();
   }, [viewer, activeCluster, phase]);
 
-  // Cleanup
   useEffect(() => {
     return () => {
       handlerRef.current?.destroy();
@@ -349,6 +488,7 @@ export function AreaOutlines({ viewer }: { viewer: any }) {
         for (const d of preview.dots) viewer.entities.remove(d);
       }
       entitiesRef.current.clear();
+      hoveredRef.current = null;
     };
   }, [viewer]);
 

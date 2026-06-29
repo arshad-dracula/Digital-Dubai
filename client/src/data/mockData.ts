@@ -112,7 +112,7 @@ export const MOCK_VENUES: AggregatedVenue[] = [
     cluster: "Downtown Dubai", total_spend: 1_680_000, tx_count: 5800,
     top_category: "Shopping",
     nationality_breakdown: { India: 580_000, Pakistan: 360_000, Egypt: 240_000, Jordan: 200_000, Philippines: 160_000, "Saudi Arabia": 140_000 },
-    category_breakdown: { Shopping: 1_200_000, Restaurants: 380_000, Pharmacies: 100_000 },
+    category_breakdown: { Shopping: 1_200_000, Restaurants: 380_000, Entertainment: 100_000 },
     card_scheme_breakdown: { Visa: 840_000, Mastercard: 580_000, Amex: 180_000, UnionPay: 80_000 },
     contactless_pct: 69,
     hourly_spend: hourly(70_000),

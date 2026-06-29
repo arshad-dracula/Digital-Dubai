@@ -10,6 +10,10 @@ import { ClusterTilesets } from "./ClusterTilesets";
 import { DebugPanel } from "./DebugPanel";
 import { CloudLayer } from "./CloudLayer";
 import { GlobeEntry } from "./GlobeEntry";
+import { MetroLines } from "./MetroLines";
+import { ScenarioLayer } from "./ScenarioLayer";
+import { LandmarkCharts3D } from "./LandmarkCharts3D";
+import { Landmark3DBars } from "./Landmark3DBars";
 import { CesiumErrorBoundary } from "./CesiumErrorBoundary";
 
 /**
@@ -46,7 +50,11 @@ export function CesiumViewer({ topOffset = 170 }: { topOffset?: number }) {
           <AreaOutlines viewer={viewer} />
           <ClusterTilesets viewer={viewer} />
           <HeatmapLayer viewer={viewer} />
+          <MetroLines viewer={viewer} />
           <LandmarkMarkers viewer={viewer} />
+          <ScenarioLayer viewer={viewer} />
+          <LandmarkCharts3D viewer={viewer} />
+          <Landmark3DBars viewer={viewer} />
           <CloudLayer viewer={viewer} />
           <DebugPanel viewer={viewer} />
         </CesiumErrorBoundary>

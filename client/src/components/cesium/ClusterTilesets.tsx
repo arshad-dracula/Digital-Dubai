@@ -31,7 +31,11 @@ export function ClusterTilesets({ viewer }: { viewer: any }) {
         try {
           const tileset = await C.Cesium3DTileset.fromIonAssetId(assetId, {
             maximumScreenSpaceError: 48,
-            maximumMemoryUsage: 256,
+            // Lower GPU/host cache so splat tiles outside view are evicted
+            // sooner (less memory pressure on the cluster scene).
+            cacheBytes: 128 * 1024 * 1024,                 // 128 MB working set
+            maximumCacheOverflowBytes: 64 * 1024 * 1024,   // +64 MB transient
+            maximumMemoryUsage: 128,                        // legacy fallback (older Cesium)
             skipLevelOfDetail: false,
             preferLeaves: false,
           });

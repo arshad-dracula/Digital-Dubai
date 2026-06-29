@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useVenueStore } from "../../store/venueStore";
 import { useFilterStore } from "../../store/filterStore";
+import { useScenarioStore } from "../../store/scenarioStore";
 
 const GRID = 50; // 50×50 density grid, normalized 0–1
 const BBOX = { west: 55.08, south: 25.03, east: 55.34, north: 25.30 }; // Dubai clusters extent
@@ -44,6 +45,8 @@ export function HeatmapLayer({ viewer }: { viewer: any }) {
   const venues = useVenueStore((s) => s.venues);
   const activeCluster = useVenueStore((s) => s.activeCluster);
   const visible = useFilterStore((s) => s.layers.heatmap);
+  const placed = useScenarioStore((s) => s.placed);
+  const simProgress = useScenarioStore((s) => s.simProgress);
   const layerRef = useRef<any>(null);
 
   useEffect(() => {
@@ -54,16 +57,24 @@ export function HeatmapLayer({ viewer }: { viewer: any }) {
     const grid = new Float32Array(GRID * GRID);
     const lngSpan = BBOX.east - BBOX.west;
     const latSpan = BBOX.north - BBOX.south;
-    for (const v of venues) {
-      const cx = ((v.lng - BBOX.west) / lngSpan) * GRID;
-      const cy = ((v.lat - BBOX.south) / latSpan) * GRID;
+    const splat = (lng: number, lat: number, weight: number) => {
+      const cx = ((lng - BBOX.west) / lngSpan) * GRID;
+      const cy = ((lat - BBOX.south) / latSpan) * GRID;
       const reach = Math.ceil(SIGMA_CELLS * 3);
       for (let y = Math.max(0, Math.floor(cy - reach)); y < Math.min(GRID, cy + reach); y++) {
         for (let x = Math.max(0, Math.floor(cx - reach)); x < Math.min(GRID, cx + reach); x++) {
           const d2 = (x + 0.5 - cx) ** 2 + (y + 0.5 - cy) ** 2;
-          grid[y * GRID + x] += v.total_spend * Math.exp(-d2 / (2 * SIGMA_CELLS * SIGMA_CELLS));
+          grid[y * GRID + x] += weight * Math.exp(-d2 / (2 * SIGMA_CELLS * SIGMA_CELLS));
         }
       }
+    };
+    for (const v of venues) splat(v.lng, v.lat, v.total_spend);
+
+    // Scenario blooming: placed hypothetical venues add density that grows with
+    // the adoption ramp as the projection month advances.
+    if (simProgress > 0 && placed.length) {
+      const avgSpend = venues.length ? venues.reduce((a, v) => a + v.total_spend, 0) / venues.length : 1_000_000;
+      for (const p of placed) splat(p.lng, p.lat, avgSpend * 2.5 * simProgress);
     }
     const max = Math.max(...grid, 1);
 
@@ -91,27 +102,29 @@ export function HeatmapLayer({ viewer }: { viewer: any }) {
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(small, 0, 0, canvas.width, canvas.height);
 
-    // swap the heat-canopy rectangle entity
-    if (layerRef.current) {
-      viewer.entities.remove(layerRef.current);
-      layerRef.current = null;
-    }
-    if (visible && venues.length) {
-      const height = activeCluster ? HEAT_HEIGHT_CLUSTER : HEAT_HEIGHT_AERIAL;
+    // Update the heat canopy IN PLACE (swap only the material image) rather
+    // than removing + re-adding the entity, which flickered every sim frame.
+    const imgUrl = canvas.toDataURL();
+    const height = activeCluster ? HEAT_HEIGHT_CLUSTER : HEAT_HEIGHT_AERIAL;
+    const makeMaterial = () =>
+      new C.ImageMaterialProperty({ image: imgUrl, transparent: true, color: C.Color.WHITE.withAlpha(0.62) });
+
+    if (!visible || !venues.length) {
+      if (layerRef.current) { viewer.entities.remove(layerRef.current); layerRef.current = null; }
+    } else if (layerRef.current) {
+      layerRef.current.rectangle.material = makeMaterial();
+      layerRef.current.rectangle.height = height;
+    } else {
       layerRef.current = viewer.entities.add({
         rectangle: {
           coordinates: C.Rectangle.fromDegrees(BBOX.west, BBOX.south, BBOX.east, BBOX.north),
           height,
-          material: new C.ImageMaterialProperty({
-            image: canvas.toDataURL(),
-            transparent: true,
-            color: C.Color.WHITE.withAlpha(0.62),
-          }),
+          material: makeMaterial(),
         },
       });
-      viewer.scene.requestRender?.();
     }
-  }, [viewer, venues, visible, activeCluster]);
+    viewer.scene.requestRender?.();
+  }, [viewer, venues, visible, activeCluster, placed, simProgress]);
 
   useEffect(() => {
     return () => {

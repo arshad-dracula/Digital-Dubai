@@ -38,7 +38,7 @@ const toggleIn = (list: string[], value: string) =>
 
 export const useFilterStore = create<FilterStore>((set) => ({
   filters: { ...DEFAULT_FILTERS },
-  layers: { heatmap: false, columns: true, flags: true },
+  layers: { heatmap: false, columns: true, flags: true, metro: false },
   toggleNationality: (n) =>
     set((s) => ({
       filters: { ...s.filters, nationalities: toggleIn(s.filters.nationalities, n) },
