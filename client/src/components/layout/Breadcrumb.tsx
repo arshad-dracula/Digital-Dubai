@@ -1,27 +1,13 @@
 import { useVenueStore } from "../../store/venueStore";
+import { navigateToAerial } from "../../ue5/dashboardNavigation";
 
-/**
- * Globe › Dubai › Cluster › Landmark breadcrumb. Parent levels are clickable
- * to fly back out; the current level is highlighted teal and inert.
- */
+/** Dubai › Cluster › Landmark breadcrumb for the UE5 dashboard widget. */
 export function Breadcrumb() {
-  const phase = useVenueStore((s) => s.phase);
   const activeCluster = useVenueStore((s) => s.activeCluster);
   const activeLandmark = useVenueStore((s) => s.activeLandmark);
-  const setActiveCluster = useVenueStore((s) => s.setActiveCluster);
   const setActiveLandmark = useVenueStore((s) => s.setActiveLandmark);
-  const setPhase = useVenueStore((s) => s.setPhase);
-  const setAppReady = useVenueStore((s) => s.setAppReady);
 
-  // Nothing to show while still on the globe entry scene.
-  if (phase !== "aerial") return null;
-
-  const backToGlobe = () => {
-    setActiveCluster(null);
-    setAppReady(false);
-    setPhase("globe");
-  };
-  const backToDubai = () => setActiveCluster(null);
+  const backToDubai = () => navigateToAerial();
   const backToCluster = () => setActiveLandmark(null);
 
   const sep = <span style={{ margin: "0 8px", color: "rgba(255,255,255,0.25)", fontSize: 10 }}>›</span>;
@@ -52,8 +38,6 @@ export function Breadcrumb() {
         whiteSpace: "nowrap",
       }}
     >
-      {crumb("Globe", backToGlobe)}
-      {sep}
       {activeCluster ? crumb("Dubai", backToDubai) : current("Dubai")}
       {activeCluster && sep}
       {activeCluster && (activeLandmark ? crumb(activeCluster, backToCluster) : current(activeCluster))}

@@ -1,38 +1,24 @@
 # Digital Dubai — Data Visualization
 
-A browser-based 3D data-visualization dashboard for Dubai: a CesiumJS digital-twin
-(Gaussian-splat city scene over Cesium World Terrain) with a React analytics overlay
-that breaks credit-card spend down **per cluster** (Downtown Dubai, Dubai Marina, Bur Dubai).
+A React analytics dashboard for Dubai tourism spend intelligence, designed to embed in
+**Unreal Engine 5** via a **Web Browser / WebView** widget. The 3D city scene lives in UE;
+this app provides the glass UI overlay (KPIs, filters, charts, cluster/landmark panels).
 
 ## Experience
 
-- **Globe → Aerial → Cluster.** A cinematic globe-entry scene with a pulsing Dubai
-  marker flies the camera into an aerial overview. Outlined cluster zones show a hover
-  tooltip (total spend · top category · top nationality); clicking one flies in and
-  streams that cluster's Cesium Ion 3D tileset.
-- **Per-cluster insight.** Selecting a cluster reveals page-centered KPIs, a searchable
-  venue list (left), a cluster/landmark detail panel (right), and compact analytics
-  charts — By Nationality, By Category, Consumption (hourly + weekday/weekend) — all
-  scoped to that cluster.
-- **Landmarks.** Category-icon map pins (multi-category aware — e.g. The Dubai Mall is
-  shopping + dining + attractions + entertainment). Clicking a pin _or_ a list row zooms
-  to it and opens a detail panel with payment/wallet/nationality breakdowns and paginated
-  user reviews.
-- **Filters drive everything.** A centered filter bar (Nationality, Category, Payment,
-  Date range, Hours) with select-all / clear-all updates the KPIs, charts, pins and list
-  together. The charts hide while a filter is open and the whole bottom section collapses
-  via an arrow handle.
-- **Theming.** Dark teal/Poppins glass UI. The Debug menu (top-right) exposes a live UI
-  transparency slider and layout presets (Split / Mirror / Focus), plus camera and
-  lighting tuning.
+- **Aerial view** — city-wide KPIs, filters, and analytics charts.
+- **Cluster view** — scoped to Downtown Dubai or Dubai Marina: venue list, cluster panel,
+  nationality/category/consumption charts.
+- **Landmark view** — detail panel for a single POI (payments, wallet, nationality, reviews).
+- **Filters** — nationality, category, payment scheme, date range, hours; all panels update
+  together.
+- **Scenario planner** — what-if projection panel per cluster (optional).
 
 ## Stack
 
-- **Client** — React 18 + TypeScript + Vite, Zustand (state), Recharts (charts),
-  Tailwind. CesiumJS is loaded from the Sandcastle CDN in `index.html` (not npm).
-- **Server** (optional) — Node 20 / Express + PostgreSQL/PostGIS + Redis. The client
-  proxies `/api/*` to it, but **falls back to deterministic mock data** when the API is
-  unavailable, so the dashboard is fully functional client-only.
+- **Client** — React 18 + TypeScript + Vite, Zustand, Recharts, Tailwind.
+- **Server** (optional) — Node/Express + PostgreSQL. Client falls back to mock data when
+  `/api` is unavailable.
 
 ## Run the client
 
@@ -40,33 +26,182 @@ that breaks credit-card spend down **per cluster** (Downtown Dubai, Dubai Marina
 cd client
 npm install
 npm run dev          # http://localhost:5173
+npm run build        # output in client/dist — host this for UE Web Browser URL
 ```
 
-Optional Cesium Ion config in `client/.env`:
+Build the widget and point your UE5 **Web Browser** widget at `dist/index.html` (local file
+or hosted URL).
+
+---
+
+## UE5 integration
+
+### Unreal → Web (Execute Javascript)
+
+Call these on the Web Browser widget to change the dashboard:
+
+```javascript
+// Aerial / city-wide dashboard
+window.DigitalDubaiDashboard.setAerialView()
+
+// Cluster dashboard
+window.DigitalDubaiDashboard.setClusterView('Downtown Dubai')
+window.DigitalDubaiDashboard.setClusterView('Dubai Marina')
+
+// Landmark dashboard (tag = landmark id or display name)
+window.DigitalDubaiDashboard.setLandmarkView('burj-khalifa')
+window.DigitalDubaiDashboard.setLandmarkView('Burj Khalifa')
+
+// Query current state
+window.DigitalDubaiDashboard.getState()
+// → { view: 'aerial'|'cluster'|'landmark', cluster, landmarkId, landmarkName, tag }
+
+// Discover tags & events at runtime
+window.DigitalDubaiDashboard.listClusterTags()
+window.DigitalDubaiDashboard.listLandmarkTags()
+window.DigitalDubaiDashboard.getBindEventCatalog()
+window.DigitalDubaiDashboard.listBindEvents()
+```
+
+**postMessage** (alternative host):
+
+```javascript
+{ "cmd": "setAerialView" }
+{ "cmd": "setClusterView", "tag": "Downtown Dubai" }
+{ "cmd": "setLandmarkView", "tag": "conrad-dubai" }
+```
+
+### Web → Unreal (bind events)
+
+When the dashboard view changes (from UE commands **or** in-widget UI clicks), the widget
+broadcasts events to Unreal via:
+
+- `window.ue.interface.broadcast(eventName, jsonPayload)` (UE Web Browser plugin)
+- `window.ue.interface.call(eventName, jsonPayload)` (alternate binding)
+- `window.chrome.webview.postMessage({ event, ...state })` (WebView2 hosts)
+
+**Payload** (JSON string) for every event:
+
+```json
+{
+  "view": "cluster",
+  "cluster": "Downtown Dubai",
+  "landmarkId": null,
+  "landmarkName": null,
+  "tag": "Downtown Dubai"
+}
+```
+
+Register JS listeners in the page:
+
+```javascript
+window.DigitalDubaiDashboard.onViewChanged((state) => { /* ... */ })
+window.DigitalDubaiDashboard.onAerialView((state) => { /* ... */ })
+window.DigitalDubaiDashboard.onClusterView((state) => { /* ... */ })
+window.DigitalDubaiDashboard.onLandmarkView((state) => { /* ... */ })
+```
+
+---
+
+## UE5 bind events (full catalog)
+
+Bind Blueprint events to these names in your UE Web Browser bridge.
+
+### Global
+
+| Bind event | When fired |
+|------------|------------|
+| `OnDashboardViewChanged` | Any navigation — aerial, cluster, or landmark (UI or UE) |
+
+### Aerial view
+
+| Bind event | When fired |
+|------------|------------|
+| `OnDashboardAerialView` | Dashboard switched to city-wide / aerial view |
+| `OnDashboardView_Aerial` | Same as above (alias for Blueprint routing) |
+
+**UE command:** `setAerialView()`
+
+### Cluster view (generic + per cluster)
+
+| Bind event | Cluster tag | UE `setClusterView(tag)` |
+|------------|-------------|--------------------------|
+| `OnDashboardClusterView` | *(any cluster)* | — |
+| `OnDashboardCluster_Downtown_Dubai` | `Downtown Dubai` | `setClusterView('Downtown Dubai')` |
+| `OnDashboardCluster_Dubai_Marina` | `Dubai Marina` | `setClusterView('Dubai Marina')` |
+
+When a **landmark** is selected, the matching cluster event is **also** fired
+(e.g. `OnDashboardCluster_Downtown_Dubai` alongside `OnDashboardLandmark_burj_khalifa`).
+
+### Landmark view (generic + per landmark)
+
+| Bind event | Landmark tag (id) | Display name |
+|------------|-----------------|--------------|
+| `OnDashboardLandmarkView` | *(any landmark)* | — |
+| `OnDashboardLandmark_burj_khalifa` | `burj-khalifa` | Burj Khalifa |
+| `OnDashboardLandmark_dubai_mall` | `dubai-mall` | The Dubai Mall |
+| `OnDashboardLandmark_dubai_fountain` | `dubai-fountain` | Dubai Fountain |
+| `OnDashboardLandmark_address_downtown` | `address-downtown` | Address Downtown |
+| `OnDashboardLandmark_souk_al_bahar` | `souk-al-bahar` | Souk Al Bahar |
+| `OnDashboardLandmark_jbr_walk` | `jbr-walk` | JBR The Walk |
+| `OnDashboardLandmark_marina_mall` | `marina-mall` | Marina Mall |
+| `OnDashboardLandmark_ain_dubai` | `ain-dubai` | Ain Dubai |
+| `OnDashboardLandmark_address_marina` | `address-marina` | Address Dubai Marina |
+| `OnDashboardLandmark_pier_7` | `pier-7` | Pier 7 |
+| `OnDashboardLandmark_media_one_hotel` | `media-one-hotel` | Media One Hotel |
+| `OnDashboardLandmark_hub_zero` | `hub-zero` | Hub Zero |
+| `OnDashboardLandmark_radisson_blu_media_city` | `radisson-blu-media-city` | Radisson Blu Media City |
+| `OnDashboardLandmark_du_arena` | `du-arena` | du Arena |
+| `OnDashboardLandmark_courtyard_tecom` | `courtyard-tecom` | Courtyard Tecom |
+| `OnDashboardLandmark_studio_city_hotel` | `studio-city-hotel` | Studio City Hotel |
+| `OnDashboardLandmark_knowledge_village_cafe` | `knowledge-village-cafe` | Knowledge Village Cafe |
+| `OnDashboardLandmark_bonnington_jlt` | `bonnington-jlt` | Bonnington JLT |
+| `OnDashboardLandmark_jlt_park` | `jlt-park` | JLT Park |
+| `OnDashboardLandmark_jw_marriott_marquis` | `jw-marriott-marquis` | JW Marriott Marquis |
+| `OnDashboardLandmark_bay_avenue_mall` | `bay-avenue-mall` | Bay Avenue Mall |
+| `OnDashboardLandmark_the_opus` | `the-opus` | The Opus |
+| `OnDashboardLandmark_zabeel_park` | `zabeel-park` | Zabeel Park |
+| `OnDashboardLandmark_dubai_frame` | `dubai-frame` | Dubai Frame |
+| `OnDashboardLandmark_karama_shopping` | `karama-shopping` | Karama Shopping |
+| `OnDashboardLandmark_wafi_mall` | `wafi-mall` | Wafi Mall |
+| `OnDashboardLandmark_raffles_dubai` | `raffles-dubai` | Raffles Dubai |
+| `OnDashboardLandmark_dwtc` | `dwtc` | Dubai World Trade Centre |
+| `OnDashboardLandmark_conrad_dubai` | `conrad-dubai` | Conrad Dubai |
+| `OnDashboardLandmark_dubai_museum` | `dubai-museum` | Dubai Museum |
+| `OnDashboardLandmark_gold_souk` | `gold-souk` | Gold Souk |
+| `OnDashboardLandmark_burjuman_mall` | `burjuman-mall` | BurJuman Mall |
+| `OnDashboardLandmark_creek_park` | `creek-park` | Creek Park |
+
+**UE command:** `setLandmarkView('conrad-dubai')` or `setLandmarkView('Conrad Dubai')`
+
+Event names are derived from tags: non-alphanumeric characters become `_`
+(e.g. `burj-khalifa` → `OnDashboardLandmark_burj_khalifa`).
+
+### Blueprint example
+
+When the player enters Downtown Dubai in UE:
 
 ```
-VITE_CESIUM_ION_TOKEN=...     # enables World Terrain + Ion imagery + 3D tilesets
-VITE_CESIUM_TILESET_URL=...   # extra splat tileset (optional)
+Execute Javascript:
+  window.DigitalDubaiDashboard.setClusterView('Downtown Dubai');
 ```
 
-Without a token the app still runs on the default globe with all overlay layers working.
-To run the full stack (server + client) see the scripts in the root `package.json`.
+Listen for `OnDashboardCluster_Downtown_Dubai` in your UE bridge to confirm the widget
+updated (or use `OnDashboardViewChanged` and parse `view` / `tag` from the JSON payload).
 
-## Map look
-
-Lighting/terrain/water are ported from the `Dubai-RE-Digital-Twin` reference: World
-Terrain with water mask + vertex normals, a directional-sun light, fog/ground-atmosphere,
-and a balanced imagery color-grade that swaps between a neutral globe preset and a warmer
-city preset on the fly-in.
+---
 
 ## Project layout
 
 ```
 client/src/
-  cesium/cameraControl.ts        orbit pivot, pan, cinematic flights, lighting presets
-  components/cesium/             viewer, globe entry, area outlines, landmark pins, heatmap, debug
-  components/layout/             TopBar, Breadcrumb, BottomPanels (filters + charts),
-                                 LandmarkListPanel, ClusterPanel, LandmarkPanel, ClusterTooltip
-  store/                         venueStore, filterStore, uiStore, debugStore (Zustand)
-  data/                          landmarks, reviews, mock data + temporal model
+  ue5/
+    ue5Bridge.ts           window.DigitalDubaiDashboard API + UE event broadcast
+    dashboardNavigation.ts  aerial / cluster / landmark state transitions
+    tagRegistry.ts          resolve cluster & landmark tags
+    eventNames.ts           bind event name catalog
+  components/layout/        TopBar, Breadcrumb, BottomPanels, panels
+  components/charts/        Recharts donuts / area charts
+  store/                    venueStore, filterStore, uiStore, scenarioStore
+  data/                     landmarks, reviews, mock data, predict model
 ```

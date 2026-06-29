@@ -22,8 +22,8 @@ export function ScenarioPanel({
 }) {
   const allVenues = useVenueStore((s) => s.venues);
   const {
-    sector, months, playing, placing, placed,
-    setOpen, setSector, setMonths, setPlaying, setPlacing, clearPlaced, setProjFactor, setSimProgress,
+    sector, months, playing, hypotheticalCount,
+    setOpen, setSector, setMonths, setPlaying, setHypotheticalCount, setProjFactor, setSimProgress,
   } = useScenarioStore();
 
   const venues = useMemo(() => allVenues.filter((v) => v.cluster === cluster), [allVenues, cluster]);
@@ -31,9 +31,7 @@ export function ScenarioPanel({
   const scores = useMemo(() => opportunityScores(profile), [profile]);
   const rec = useMemo(() => recommendationText(profile, scores), [profile, scores]);
 
-  // Count comes purely from venues placed on the map for the selected sector.
-  const placedHere = placed.filter((p) => p.cluster === cluster);
-  const count = placedHere.filter((p) => p.sector === sector).length;
+  const count = hypotheticalCount;
 
   const sim = useMemo(() => simulate(profile, sector, count, Math.max(months, 1)), [profile, sector, count, months]);
 
@@ -93,19 +91,34 @@ export function ScenarioPanel({
           </div>
         </div>
 
-        {/* place on map */}
-        <button
-          onClick={() => setPlacing(!placing)}
-          className={`mt-3 w-full rounded-lg py-2 text-[12px] font-semibold transition-colors ${
-            placing ? "bg-[#00D4AA] text-gray-900" : "border border-[#00D4AA]/50 bg-[#00D4AA]/10 text-[#00D4AA] hover:bg-[#00D4AA]/20"
-          }`}
-        >
-          {placing ? "📍 Click the map to drop — click a pin's ✕ to remove" : `📍 Place ${sector} on the map`}
-        </button>
-        <div className="mt-1.5 text-center text-[11px] text-gray-400">
-          {count > 0
-            ? <><span className="font-bold text-white">{count}</span> {sector.toLowerCase()} placed in {cluster}</>
-            : <>No {sector.toLowerCase()} placed yet — drop some on the map to project impact</>}
+        <div className="mt-3">
+          <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-gray-400">
+            Hypothetical {sector.toLowerCase()} venues
+          </div>
+          <div className="flex items-center justify-center gap-3">
+            <button
+              type="button"
+              onClick={() => setHypotheticalCount(count - 1)}
+              className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-lg text-white hover:bg-white/10"
+              aria-label="Decrease venue count"
+            >
+              −
+            </button>
+            <span className="min-w-[2rem] text-center text-xl font-bold text-white">{count}</span>
+            <button
+              type="button"
+              onClick={() => setHypotheticalCount(count + 1)}
+              className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-lg text-white hover:bg-white/10"
+              aria-label="Increase venue count"
+            >
+              +
+            </button>
+          </div>
+          <div className="mt-1.5 text-center text-[11px] text-gray-400">
+            {count > 0
+              ? <>Projecting <span className="font-bold text-white">{count}</span> new {sector.toLowerCase()} in {cluster}</>
+              : <>Set count above zero to project scenario impact</>}
+          </div>
         </div>
 
         {/* month / play */}
@@ -198,12 +211,6 @@ export function ScenarioPanel({
           🚇 Metro: <span className="text-gray-200">{profile.metro.stations} station{profile.metro.stations === 1 ? "" : "s"}</span> · {profile.metro.note}.
           Footfall multiplier ×{sim.metroMultiplier.toFixed(2)}.
         </div>
-
-        {placedHere.length > 0 && (
-          <button onClick={clearPlaced} className="mt-3 w-full rounded-lg border border-white/10 bg-white/5 py-1.5 text-[10px] font-semibold text-gray-300 hover:bg-white/10">
-            Clear all {placedHere.length} placed venue{placedHere.length === 1 ? "" : "s"}
-          </button>
-        )}
       </div>
     </aside>
   );

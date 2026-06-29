@@ -14,7 +14,7 @@
 // ============================================================
 
 import type { AggregatedVenue } from "../types";
-import { clusterMetro } from "./metro";
+import { clusterMetro } from "./metroStubs";
 
 export const SECTORS = ["Restaurants", "Shopping", "Hotels", "Attractions", "Entertainment"] as const;
 export type Sector = typeof SECTORS[number];

@@ -9,7 +9,6 @@ import { useScenarioStore } from "../../store/scenarioStore";
 import { temporalFraction } from "../../data/mockData";
 import { CATEGORY_COLORS, CATEGORIES, NATIONALITIES, SCHEMES, fmtShort } from "../../types";
 import { RangeCalendar } from "./RangeCalendar";
-import { PinLayerIcon, HeatmapLayerIcon, MetroLayerIcon } from "./LayerIcons";
 
 // Reference month day counts (UAE leisure weekend = Fri/Sat/Sun).
 const WEEKDAY_DAYS = (30 * 4) / 7;
@@ -140,7 +139,7 @@ export function BottomPanels({ onHeightChange }: { onHeightChange?: (px: number)
   const activeCluster = useVenueStore((s) => s.activeCluster);
   const activeLandmark = useVenueStore((s) => s.activeLandmark);
   const {
-    filters, layers, toggleLayer,
+    filters,
     toggleNationality, clearNationalities, setNationalities,
     toggleCategory, clearCategories, setCategories,
     toggleScheme, clearSchemes, setSchemes,
@@ -374,38 +373,6 @@ export function BottomPanels({ onHeightChange }: { onHeightChange?: (px: number)
       {/* ── compact, centered control bar ── */}
       {panelOpen ? (
         <div className="glass-panel mx-auto flex w-fit items-center gap-2.5 rounded-2xl px-3 py-2">
-          {/* layer toggles */}
-          <div className="flex shrink-0 items-center gap-1 border-r border-white/10 pr-2">
-            <button
-              onClick={() => toggleLayer("flags")}
-              title="Landmark pins"
-              className={`flex h-7 w-7 items-center justify-center rounded-lg transition-colors ${
-                layers.flags ? "bg-[#00D4AA]/20 text-[#00D4AA]" : "text-gray-600 hover:bg-white/5 hover:text-gray-400"
-              }`}
-            >
-              <PinLayerIcon />
-            </button>
-            <button
-              onClick={() => toggleLayer("heatmap")}
-              title="Heatmap overlay"
-              className={`flex h-7 w-7 items-center justify-center rounded-lg transition-colors ${
-                layers.heatmap ? "bg-[#00D4AA]/20 text-[#00D4AA]" : "text-gray-600 hover:bg-white/5 hover:text-gray-400"
-              }`}
-            >
-              <HeatmapLayerIcon />
-            </button>
-            <button
-              onClick={() => toggleLayer("metro")}
-              title="Dubai Metro lines"
-              className={`flex h-7 w-7 items-center justify-center rounded-lg transition-colors ${
-                layers.metro ? "bg-[#00D4AA]/20 text-[#00D4AA]" : "text-gray-600 hover:bg-white/5 hover:text-gray-400"
-              }`}
-            >
-              <MetroLayerIcon />
-            </button>
-          </div>
-
-          {/* filter pills */}
           <span className="shrink-0 text-[9px] font-semibold uppercase tracking-wider text-gray-500">Filters</span>
           <FilterPill id="nat" label={filters.nationalities.length ? `Nationality · ${filters.nationalities.length}` : "Nationality"} active={filters.nationalities.length > 0} openId={openFilter} setOpenId={setOpenFilter}>
             {() => <CheckList options={NATIONALITIES} selected={filters.nationalities} onToggle={toggleNationality} onSelectAll={() => setNationalities([...NATIONALITIES])} onClear={clearNationalities} />}

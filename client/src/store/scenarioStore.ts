@@ -13,19 +13,18 @@ export interface PlacedVenue {
 interface ScenarioStore {
   open: boolean;
   sector: Sector;
-  months: number;     // current projection month (also the play head), 0–12
+  months: number;
   playing: boolean;
-  placing: boolean;   // next map clicks drop venues of the selected sector
+  /** Hypothetical new venues for projection (UE widget — no map placement). */
+  hypotheticalCount: number;
   placed: PlacedVenue[];
-  /** Live projection multiplier (1 = today) for the current month — drives hover. */
   projFactor: number;
-  /** Adoption ramp 0..1 at the current month (0 = no active scenario) — drives heatmap blooming. */
   simProgress: number;
   setOpen: (v: boolean) => void;
   setSector: (s: Sector) => void;
   setMonths: (m: number) => void;
   setPlaying: (p: boolean) => void;
-  setPlacing: (p: boolean) => void;
+  setHypotheticalCount: (n: number) => void;
   addPlaced: (v: Omit<PlacedVenue, "id">) => void;
   removePlaced: (id: number) => void;
   clearPlaced: () => void;
@@ -41,22 +40,22 @@ export const useScenarioStore = create<ScenarioStore>((set) => ({
   sector: "Restaurants",
   months: 4,
   playing: false,
-  placing: false,
+  hypotheticalCount: 1,
   placed: [],
   projFactor: 1,
   simProgress: 0,
-  setOpen: (open) => set({ open, playing: false, placing: false, projFactor: 1, simProgress: 0 }),
+  setOpen: (open) => set({ open, playing: false, hypotheticalCount: 1, projFactor: 1, simProgress: 0 }),
   setSector: (sector) => set({ sector }),
   setMonths: (months) => set({ months: Math.max(0, Math.min(12, months)) }),
   setPlaying: (playing) => set({ playing }),
-  setPlacing: (placing) => set({ placing }),
-  // Placing stays armed so several venues can be dropped without re-toggling.
+  setHypotheticalCount: (hypotheticalCount) =>
+    set({ hypotheticalCount: Math.max(0, Math.min(20, hypotheticalCount)) }),
   addPlaced: (v) => set((s) => ({ placed: [...s.placed, { ...v, id: _pid++ }] })),
   removePlaced: (id) => set((s) => ({ placed: s.placed.filter((p) => p.id !== id) })),
-  clearPlaced: () => set({ placed: [] }),
+  clearPlaced: () => set({ placed: [], hypotheticalCount: 0 }),
   setProjFactor: (projFactor) => set({ projFactor }),
   setSimProgress: (simProgress) => set({ simProgress }),
-  reset: () => set({ playing: false, placing: false, placed: [], months: 4, projFactor: 1, simProgress: 0 }),
+  reset: () => set({ playing: false, placed: [], hypotheticalCount: 1, months: 4, projFactor: 1, simProgress: 0 }),
 }));
 
 if (import.meta.env.DEV) (window as any).__scenarioStore = useScenarioStore;
