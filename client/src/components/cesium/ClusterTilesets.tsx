@@ -41,6 +41,7 @@ export function ClusterTilesets({ viewer }: { viewer: any }) {
           });
           if (viewer.isDestroyed()) return;
           viewer.scene.primitives.add(tileset);
+          tileset._isClusterSplat = true;
           tilesetsRef.current.set(assetId, tileset);
           // only show if this cluster is still active
           const cur = useVenueStore.getState().activeCluster;

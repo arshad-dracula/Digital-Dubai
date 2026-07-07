@@ -1,0 +1,58 @@
+Digital Dubai analytics migration bundle
+Generated for copy into target repo.
+
+INSTALL:
+  Copy migration-export/src/    → TARGET_REPO/src/
+  Copy migration-export/public/ → TARGET_REPO/public/
+
+FILES (34):
+
+src/features/analytics/landmarkCamera/defaults.ts
+src/features/analytics/landmarkCamera/flyToLandmark.ts
+src/features/analytics/landmarkCamera/index.ts
+src/features/analytics/landmarkCamera/landmarkHeight.ts
+src/features/analytics/landmarkCamera/orbitPivot.ts
+src/features/analytics/landmarkCamera/types.ts
+src/features/analytics/landmarkCamera/useLandmarkCameraTransition.ts
+
+src/features/analytics/store/filterStore.ts
+src/features/analytics/store/venueStore.ts
+src/features/analytics/store/scenarioStore.ts
+src/features/analytics/store/landmarkCameraSettings.ts
+
+src/features/analytics/hooks/useSpendData.ts
+
+src/features/analytics/data/landmarks.ts
+src/features/analytics/data/mockData.ts
+src/features/analytics/data/metro.ts
+src/features/analytics/data/predict.ts
+src/features/analytics/data/reviews.ts
+
+src/features/analytics/types/index.ts
+
+src/features/analytics/components/charts/NationalityBars.tsx
+src/features/analytics/components/charts/PeakHoursArea.tsx
+src/features/analytics/components/charts/PaymentDonut.tsx
+src/features/analytics/components/charts/SpendDonut.tsx
+
+src/features/analytics/components/layout/BottomPanels.tsx
+src/features/analytics/components/layout/ClusterPanel.tsx
+src/features/analytics/components/layout/ClusterTooltip.tsx
+src/features/analytics/components/layout/FilterRail.tsx
+src/features/analytics/components/layout/LandmarkListPanel.tsx
+src/features/analytics/components/layout/LandmarkPanel.tsx
+src/features/analytics/components/layout/LayerIcons.tsx
+src/features/analytics/components/layout/RangeCalendar.tsx
+src/features/analytics/components/layout/ScenarioPanel.tsx
+src/features/analytics/components/layout/TopBar.tsx
+
+src/features/analytics/reference/LandmarkMarkers.tsx
+
+public/images/clusters/downtown-dubai.jpg
+public/images/clusters/dubai-marina.jpg
+
+DOCS:
+  README.md
+  PROMPT.md
+  MIGRATION.md
+  FILE_MANIFEST.txt

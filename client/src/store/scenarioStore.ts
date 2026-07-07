@@ -8,6 +8,14 @@ export interface PlacedVenue {
   lat: number;
   sector: Sector;
   cluster: string | null;
+  /** Combined metro × synergy × anchor fit (0.25–1.65). */
+  locationScore?: number;
+  metroScore?: number;
+  synergyScore?: number;
+  anchorFitScore?: number;
+  nearestMetroKm?: number;
+  topSynergy?: string | null;
+  weakAnchors?: string[];
 }
 
 interface ScenarioStore {
@@ -45,7 +53,15 @@ export const useScenarioStore = create<ScenarioStore>((set) => ({
   placed: [],
   projFactor: 1,
   simProgress: 0,
-  setOpen: (open) => set({ open, playing: false, placing: false, projFactor: 1, simProgress: 0 }),
+  setOpen: (open) =>
+    set((s) => ({
+      open,
+      playing: false,
+      placing: false,
+      projFactor: 1,
+      simProgress: 0,
+      placed: open ? s.placed : [],
+    })),
   setSector: (sector) => set({ sector }),
   setMonths: (months) => set({ months: Math.max(0, Math.min(12, months)) }),
   setPlaying: (playing) => set({ playing }),

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { useVenueStore } from "../../store/venueStore";
+import { useLightingStore } from "../../store/lightingStore";
 
 const CLUSTER_CLOUDS: Record<string, { lng: number; lat: number; alt: number; w: number; h: number }[]> = {
   "Downtown Dubai": [
@@ -21,6 +22,9 @@ const CLUSTER_CLOUDS: Record<string, { lng: number; lat: number; alt: number; w:
 
 export function CloudLayer({ viewer }: { viewer: any }) {
   const activeCluster = useVenueStore((s) => s.activeCluster);
+  const cloudsEnabled = useLightingStore((s) => s.presets[s.sceneView].clouds);
+  const cloudCoverage = useLightingStore((s) => s.presets[s.sceneView].cloudCoverage);
+  const cloudAlt = useLightingStore((s) => s.presets[s.sceneView].cloudAlt);
   const cloudsRef = useRef<any>(null);
 
   useEffect(() => {
@@ -32,17 +36,20 @@ export function CloudLayer({ viewer }: { viewer: any }) {
       cloudsRef.current = null;
     }
 
-    if (!activeCluster || !C.CloudCollection) return;
+    if (!activeCluster || !cloudsEnabled || !C.CloudCollection) return;
 
     const defs = CLUSTER_CLOUDS[activeCluster];
     if (!defs) return;
+
+    const coverage = cloudCoverage / 100;
+    const altScale = cloudAlt / 1500;
 
     try {
       const collection = viewer.scene.primitives.add(new C.CloudCollection({ show: true }));
       for (const d of defs) {
         collection.add({
-          position: C.Cartesian3.fromDegrees(d.lng, d.lat, d.alt),
-          scale: new C.Cartesian2(d.w, d.h),
+          position: C.Cartesian3.fromDegrees(d.lng, d.lat, d.alt * altScale),
+          scale: new C.Cartesian2(d.w * coverage, d.h * coverage),
           maximumSize: new C.Cartesian3(28, 14, 16),
           slice: 0.38,
           brightness: 0.95,
@@ -60,7 +67,7 @@ export function CloudLayer({ viewer }: { viewer: any }) {
         cloudsRef.current = null;
       }
     };
-  }, [viewer, activeCluster]);
+  }, [viewer, activeCluster, cloudsEnabled, cloudCoverage, cloudAlt]);
 
   return null;
 }

@@ -38,3 +38,37 @@ export function MetroLayerIcon({ size = 16 }: { size?: number }) {
     </svg>
   );
 }
+
+export function Bars3DLayerIcon({ size = 16 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden>
+      <rect x="4" y="13" width="4" height="7" rx="0.8" fill="currentColor" fillOpacity="0.85" />
+      <rect x="10" y="9" width="4" height="11" rx="0.8" fill="currentColor" fillOpacity="0.65" />
+      <rect x="16" y="5" width="4" height="15" rx="0.8" fill="currentColor" fillOpacity="0.45" />
+      <path d="M3 20.5h18" stroke={stroke} strokeWidth="1.4" strokeLinecap="round" opacity="0.4" />
+    </svg>
+  );
+}
+
+/** What-if / growth projection — used for Scenario Planner entry. */
+export function ScenarioPlannerIcon({ size = 16 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden>
+      <path
+        d="M5 17V11M9 17V8M13 17V12M17 17V6"
+        stroke={stroke}
+        strokeWidth="2"
+        strokeLinecap="round"
+      />
+      <path d="M4 18h16" stroke={stroke} strokeWidth="1.4" strokeLinecap="round" opacity="0.35" />
+      <path
+        d="M16 5l2.5-2.5M16 5l2.5 2.5"
+        stroke={stroke}
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <circle cx="16" cy="5" r="1.4" fill="currentColor" />
+    </svg>
+  );
+}

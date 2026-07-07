@@ -74,7 +74,10 @@ export function HeatmapLayer({ viewer }: { viewer: any }) {
     // the adoption ramp as the projection month advances.
     if (simProgress > 0 && placed.length) {
       const avgSpend = venues.length ? venues.reduce((a, v) => a + v.total_spend, 0) / venues.length : 1_000_000;
-      for (const p of placed) splat(p.lng, p.lat, avgSpend * 2.5 * simProgress);
+      for (const p of placed) {
+        const mult = p.locationScore ?? 1;
+        splat(p.lng, p.lat, avgSpend * 2.5 * simProgress * mult);
+      }
     }
     const max = Math.max(...grid, 1);
 

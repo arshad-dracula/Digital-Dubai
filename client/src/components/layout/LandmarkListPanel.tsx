@@ -3,6 +3,7 @@ import { useVenueStore } from "../../store/venueStore";
 import { useFilterStore } from "../../store/filterStore";
 import { LANDMARKS, getLandmarkCategories } from "../../data/landmarks";
 import { CATEGORY_COLORS, fmtShort } from "../../types";
+import { PulseArrowButton } from "./PulseArrowButton";
 
 export function LandmarkListPanel({
   cluster,
@@ -22,6 +23,19 @@ export function LandmarkListPanel({
   const clusters = useVenueStore((s) => s.clusters);
   const categoryFilter = useFilterStore((s) => s.filters.categories);
   const [search, setSearch] = useState("");
+  const [expanded, setExpanded] = useState(true);
+
+  const expandDir = side === "left" ? "right" : "left";
+  const collapseDir = side === "left" ? "left" : "right";
+  const edgeKey = side === "left" ? "left" : "right";
+  const panelWidth = 300;
+  const edgeInset = 20;
+  const handleSize = 28;
+  const handleGap = 8;
+  const handleTop = topOffset + 14;
+  const handlePos = { [edgeKey]: edgeInset };
+  /** Panel sits beside the toggle — never under the arrow button. */
+  const panelInset = edgeInset + handleSize + handleGap;
 
   const summary = clusters.find((c) => c.cluster === cluster);
   const landmarks = LANDMARKS.filter((l) => l.cluster === cluster).sort(
@@ -39,19 +53,41 @@ export function LandmarkListPanel({
       )
     : byCategory;
 
-  return (
-    <aside
-      className="glass-panel pointer-events-auto flex flex-col overflow-hidden"
+  const toggleBtn = (
+    <PulseArrowButton
+      direction={expanded ? collapseDir : expandDir}
+      pulse={!expanded}
+      onClick={() => setExpanded((v) => !v)}
+      title={expanded ? "Hide venue list" : "Show venue list"}
+      size={handleSize}
       style={{
         position: "absolute",
-        top: topOffset,
-        [side]: 20,
-        bottom: bottomOffset + 8,
-        width: 300,
-        zIndex: 20,
-        transition: "top 0.3s ease, bottom 0.3s ease",
+        top: handleTop,
+        zIndex: 22,
+        ...handlePos,
       }}
-    >
+    />
+  );
+
+  if (!expanded) {
+    return toggleBtn;
+  }
+
+  return (
+    <>
+      {toggleBtn}
+      <aside
+        className="glass-panel pointer-events-auto flex flex-col overflow-hidden"
+        style={{
+          position: "absolute",
+          top: topOffset,
+          [side]: panelInset,
+          bottom: bottomOffset + 8,
+          width: panelWidth,
+          zIndex: 20,
+          transition: "top 0.3s ease, bottom 0.3s ease, left 0.25s ease, right 0.25s ease",
+        }}
+      >
       {/* header */}
       <div className="shrink-0 border-b border-white/10 p-3.5">
         <div className="mb-2 flex items-start justify-between">
@@ -144,5 +180,6 @@ export function LandmarkListPanel({
         )}
       </div>
     </aside>
+    </>
   );
 }

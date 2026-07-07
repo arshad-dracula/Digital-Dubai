@@ -19,6 +19,8 @@ interface VenueStore {
   phase: ScenePhase;
   /** Drives the staggered UI fade-in once we're inside the Dubai view. */
   appReady: boolean;
+  /** True while drawing a custom zone polygon on the map. */
+  areaDrawing: boolean;
   setVenues: (v: AggregatedVenue[]) => void;
   setClusters: (c: ClusterSummary[]) => void;
   setSummary: (s: GlobalSummary) => void;
@@ -32,6 +34,7 @@ interface VenueStore {
   setLoading: (l: boolean) => void;
   setPhase: (p: ScenePhase) => void;
   setAppReady: (r: boolean) => void;
+  setAreaDrawing: (drawing: boolean) => void;
 }
 
 export const useVenueStore = create<VenueStore>((set) => ({
@@ -46,6 +49,7 @@ export const useVenueStore = create<VenueStore>((set) => ({
   loading: false,
   phase: "globe",
   appReady: false,
+  areaDrawing: false,
   setVenues: (venues) => set({ venues }),
   setClusters: (clusters) => set({ clusters }),
   setSummary: (summary) => set({ summary }),
@@ -58,6 +62,7 @@ export const useVenueStore = create<VenueStore>((set) => ({
   setLoading: (loading) => set({ loading }),
   setPhase: (phase) => set({ phase }),
   setAppReady: (appReady) => set({ appReady }),
+  setAreaDrawing: (areaDrawing) => set({ areaDrawing }),
 }));
 
 if (import.meta.env.DEV) (window as any).__venueStore = useVenueStore;

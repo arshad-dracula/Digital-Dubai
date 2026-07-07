@@ -68,6 +68,21 @@ input[type="range"] {
   50% { opacity: 1; }
 }
 
+/* Expand handles — gentle ring pulse when collapsed */
+@keyframes expandPulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(0, 210, 146, 0.42);
+    transform: scale(1);
+  }
+  50% {
+    box-shadow: 0 0 0 10px rgba(0, 210, 146, 0);
+    transform: scale(1.06);
+  }
+}
+.pulse-expand-btn {
+  animation: expandPulse 2.2s ease-in-out infinite;
+}
+
 /* Filter popover pull-up: slide+fade in from below its pill. */
 @keyframes filterPopIn {
   from { opacity: 0; transform: translate(-50%, 10px) scale(0.97); }
@@ -88,4 +103,15 @@ input[type="range"] {
 body.app-ready .app-ui {
   opacity: 1;
   pointer-events: auto;
+}
+
+/* Lighting / camera debug controls — visible only with ?debug in URL */
+.debug-hidden {
+  display: none !important;
+}
+body.debug-mode .debug-hidden.map-ctrl-btn {
+  display: block !important;
+}
+body.debug-mode #cameraInfo.camera-info-visible {
+  display: block !important;
 }

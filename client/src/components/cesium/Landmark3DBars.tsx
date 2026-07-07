@@ -96,6 +96,7 @@ export function Landmark3DBars({ viewer }: { viewer: any }) {
   const hoveredLandmark = useVenueStore((s) => s.hoveredLandmark);
   const phase = useVenueStore((s) => s.phase);
   const categoryFilter = useFilterStore((s) => s.filters.categories);
+  const bars3dVisible = useFilterStore((s) => s.layers.bars3d);
   const entitiesRef = useRef<any[]>([]);
 
   useEffect(() => {
@@ -104,7 +105,7 @@ export function Landmark3DBars({ viewer }: { viewer: any }) {
     for (const e of entitiesRef.current) viewer.entities.remove(e);
     entitiesRef.current = [];
 
-    if (!activeCluster || phase !== "aerial") {
+    if (!activeCluster || phase !== "aerial" || !bars3dVisible) {
       viewer.scene.requestRender?.();
       return;
     }
@@ -204,7 +205,7 @@ export function Landmark3DBars({ viewer }: { viewer: any }) {
       for (const e of entitiesRef.current) viewer.entities.remove(e);
       entitiesRef.current = [];
     };
-  }, [viewer, activeCluster, activeLandmark, hoveredLandmark, phase, categoryFilter]);
+  }, [viewer, activeCluster, activeLandmark, hoveredLandmark, phase, categoryFilter, bars3dVisible]);
 
   return null;
 }

@@ -1,131 +1,59 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { clearOrbitPivot } from "../../cesium/cameraControl";
 import { pickGroundLngLat } from "../../cesium/pickGround";
+import { getEffectiveClusterRings, pointInRing, type ClusterRing } from "../../data/clusterRings";
 import { useVenueStore } from "../../store/venueStore";
 import { useDebugStore } from "../../store/debugStore";
 import { CLUSTER_AREAS } from "../../types";
 
-type Ring = [number, number][];
-
-function ringBBox(ring: Ring) {
-  let minLng = Infinity, maxLng = -Infinity, minLat = Infinity, maxLat = -Infinity;
-  for (const [lng, lat] of ring) {
-    minLng = Math.min(minLng, lng);
-    maxLng = Math.max(maxLng, lng);
-    minLat = Math.min(minLat, lat);
-    maxLat = Math.max(maxLat, lat);
-  }
-  return { minLng, maxLng, minLat, maxLat };
-}
-
-function ringBBoxArea(ring: Ring): number {
-  const { minLng, maxLng, minLat, maxLat } = ringBBox(ring);
-  return (maxLng - minLng) * (maxLat - minLat);
-}
-
-/** Reject Nominatim results that cover an entire emirate (breaks picking + visuals). */
-function isReasonableClusterRing(ring: Ring): boolean {
-  if (ring.length < 3 || ring.length > 800) return false;
-  const { minLng, maxLng, minLat, maxLat } = ringBBox(ring);
-  const spanLng = maxLng - minLng;
-  const spanLat = maxLat - minLat;
-  return spanLng <= 0.22 && spanLat <= 0.22 && spanLng >= 0.008 && spanLat >= 0.008;
-}
-
-function ringFromGeoJsonGeometry(geometry: { type: string; coordinates: unknown }): Ring | null {
-  const { type, coordinates } = geometry;
-  if (type === "Polygon") {
-    const ring = (coordinates as number[][][])[0].map(
-      ([lng, lat]) => [lng, lat] as [number, number],
-    );
-    return isReasonableClusterRing(ring) ? ring : null;
-  }
-  if (type === "MultiPolygon") {
-    const rings = (coordinates as number[][][][]).map((poly) =>
-      poly[0].map(([lng, lat]) => [lng, lat] as [number, number]),
-    );
-    rings.sort((a, b) => ringBBoxArea(b) - ringBBoxArea(a));
-    const ring = rings[0];
-    return ring && isReasonableClusterRing(ring) ? ring : null;
-  }
-  return null;
-}
-
-function pickBestOsmFeature(features: Array<{ properties?: Record<string, unknown>; geometry: { type: string; coordinates: unknown } }>) {
-  const scored = features
-    .map((f) => {
-      const cat = String(f.properties?.category ?? "");
-      const typ = String(f.properties?.type ?? "");
-      const osmType = String(f.properties?.osm_type ?? "");
-      let score = 0;
-      if (cat === "natural" && typ === "water") score -= 100;
-      if (typ === "residential" || typ === "suburb" || typ === "neighbourhood") score += 20;
-      if (osmType === "relation") score += 10;
-      const ring = ringFromGeoJsonGeometry(f.geometry);
-      if (ring) score += ringBBoxArea(ring) * 1000;
-      return { f, score, ring };
-    })
-    .filter((x) => x.ring)
-    .sort((a, b) => b.score - a.score);
-  return scored[0]?.ring ?? null;
-}
-
-async function fetchOSMRelationBoundary(relationId: number): Promise<Ring | null> {
-  try {
-    const url =
-      `https://nominatim.openstreetmap.org/lookup?` +
-      `osm_ids=R${relationId}&format=geojson&polygon_geojson=1`;
-    const r = await fetch(url, {
-      headers: { "Accept-Language": "en" },
-      signal: AbortSignal.timeout(12_000),
-    });
-    if (!r.ok) return null;
-    const gj = await r.json();
-    return pickBestOsmFeature(gj.features ?? []);
-  } catch {
-    return null;
-  }
-}
-
-async function fetchOSMBoundary(query: string): Promise<Ring | null> {
-  if (!query) return null;
-  try {
-    const url =
-      `https://nominatim.openstreetmap.org/search?` +
-      `q=${encodeURIComponent(query)}&format=geojson&polygon_geojson=1&countrycodes=ae&limit=5`;
-    const r = await fetch(url, {
-      headers: { "Accept-Language": "en" },
-      signal: AbortSignal.timeout(12_000),
-    });
-    if (!r.ok) return null;
-    const gj = await r.json();
-    return pickBestOsmFeature(gj.features ?? []);
-  } catch {
-    return null;
-  }
-}
-
-async function fetchClusterBoundary(def: (typeof CLUSTER_AREAS)[number]): Promise<Ring | null> {
-  if (def.osmRelationId) {
-    const byRelation = await fetchOSMRelationBoundary(def.osmRelationId);
-    if (byRelation) return byRelation;
-  }
-  return fetchOSMBoundary(def.osmQuery);
-}
-
-function pip(lng: number, lat: number, ring: Ring): boolean {
-  let inside = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const [xi, yi] = ring[i];
-    const [xj, yj] = ring[j];
-    if ((yi > lat) !== (yj > lat) && lng < ((xj - xi) * (lat - yi)) / (yj - yi) + xi)
-      inside = !inside;
-  }
-  return inside;
-}
+type Ring = ClusterRing;
 
 function ringsKey(rings: Ring[]): string {
   return rings.map((r) => r.map(([lng, lat]) => `${lng.toFixed(5)},${lat.toFixed(5)}`).join(";")).join("|");
+}
+
+function ringCenter(ring: Ring): [number, number] {
+  const centerLng = ring.reduce((a, p) => a + p[0], 0) / ring.length;
+  const centerLat = ring.reduce((a, p) => a + p[1], 0) / ring.length;
+  return [centerLng, centerLat];
+}
+
+function ringHierarchy(C: any, ring: Ring, heightM: number) {
+  if (heightM > 0) {
+    return new C.PolygonHierarchy(
+      C.Cartesian3.fromDegreesArrayHeights(ring.flatMap(([lng, lat]) => [lng, lat, heightM])),
+    );
+  }
+  return new C.PolygonHierarchy(C.Cartesian3.fromDegreesArray(ring.flat()));
+}
+
+function ringOutlinePositions(C: any, ring: Ring, heightM: number) {
+  const positions = heightM > 0
+    ? C.Cartesian3.fromDegreesArrayHeights(ring.flatMap(([lng, lat]) => [lng, lat, heightM]))
+    : C.Cartesian3.fromDegreesArray(ring.flat());
+  return heightM > 0 ? positions : [...positions, positions[0]];
+}
+
+function setRingGeometry(
+  C: any,
+  entry: { area: any; label: any },
+  ring: Ring,
+  heightM: number,
+  fillAlpha: number,
+  isHovered: boolean,
+) {
+  const hierarchy = ringHierarchy(C, ring, heightM);
+  const outline = ringOutlinePositions(C, ring, heightM);
+  const [centerLng, centerLat] = ringCenter(ring);
+
+  entry.area.polygon.hierarchy = new C.ConstantProperty(hierarchy);
+  entry.area.polygon.height = heightM;
+  entry.area.polygon.heightReference = heightM > 0 ? undefined : C.HeightReference.CLAMP_TO_GROUND;
+  entry.area.polygon.extrudedHeight = heightM > 0 ? heightM + 1 : undefined;
+  entry.area.polygon.material = entry.area._zoneColor.withAlpha(isHovered ? 0.30 : fillAlpha);
+  entry.area.polyline.positions = new C.ConstantProperty(outline);
+  entry.area.polyline.clampToGround = heightM === 0;
+  entry.label.position = C.Cartesian3.fromDegrees(centerLng, centerLat, Math.max(heightM + 60, 60));
 }
 
 export function AreaOutlines({ viewer }: { viewer: any }) {
@@ -133,6 +61,7 @@ export function AreaOutlines({ viewer }: { viewer: any }) {
   const setActiveCluster = useVenueStore((s) => s.setActiveCluster);
   const phase = useVenueStore((s) => s.phase);
   const fillAlpha = useDebugStore((s) => s.fillAlpha);
+  const clusterZoneColors = useDebugStore((s) => s.clusterZoneColors);
   const overlayHeight = useDebugStore((s) => s.overlayHeight);
   const drawnPolygons = useDebugStore((s) => s.drawnPolygons);
   const drawingZone = useDebugStore((s) => s.drawingZone);
@@ -147,31 +76,13 @@ export function AreaOutlines({ viewer }: { viewer: any }) {
   const hoveredRef = useRef<string | null>(null);
   const fillAlphaRef = useRef(fillAlpha);
 
-  const [osmRings, setOsmRings] = useState<Ring[]>(() => CLUSTER_AREAS.map((a) => a.fallback));
-
   const effectiveRings = useMemo(
-    () => CLUSTER_AREAS.map((def, i) => drawnPolygons[def.displayName] ?? osmRings[i]),
-    [osmRings, drawnPolygons],
+    () => getEffectiveClusterRings(drawnPolygons),
+    [drawnPolygons],
   );
   const effectiveRingsKey = useMemo(() => ringsKey(effectiveRings), [effectiveRings]);
 
   useEffect(() => { fillAlphaRef.current = fillAlpha; }, [fillAlpha]);
-
-  // Fetch OSM boundaries sequentially (rate-limit friendly).
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      const results: Ring[] = CLUSTER_AREAS.map((a) => a.fallback);
-      for (let i = 0; i < CLUSTER_AREAS.length; i++) {
-        if (cancelled) return;
-        const ring = await fetchClusterBoundary(CLUSTER_AREAS[i]);
-        if (ring && ring.length >= 3) results[i] = ring;
-        if (i < CLUSTER_AREAS.length - 1) await new Promise((r) => setTimeout(r, 1250));
-      }
-      if (!cancelled) setOsmRings([...results]);
-    })();
-    return () => { cancelled = true; };
-  }, []);
 
   useEffect(() => { ringsRef.current = effectiveRings; }, [effectiveRings]);
 
@@ -208,111 +119,87 @@ export function AreaOutlines({ viewer }: { viewer: any }) {
     }
   };
 
-  // Create entities once per viewer; update geometry when rings change.
+  // Create entities once per viewer.
   useEffect(() => {
-    if (!viewer) return;
+    if (!viewer || viewer.isDestroyed()) return;
     const C = window.Cesium;
     const entities = entitiesRef.current;
+    if (entities.size > 0) return;
 
-    const rebuildEntities = entities.size === 0;
-    if (rebuildEntities) {
-      if (!viewer.isDestroyed()) {
-        for (const { area, label } of entities.values()) {
-          viewer.entities.remove(area);
-          viewer.entities.remove(label);
-        }
-      }
-      entities.clear();
+    const vs = useVenueStore.getState();
+    const initialShow = vs.phase === "aerial" && !vs.activeCluster;
 
-      const vs = useVenueStore.getState();
-      const initialShow = vs.phase === "aerial" && !vs.activeCluster;
+    for (let i = 0; i < CLUSTER_AREAS.length; i++) {
+      const def = CLUSTER_AREAS[i];
+      const ring = effectiveRings[i];
+      const [centerLng, centerLat] = ringCenter(ring);
+      const colorHex = clusterZoneColors[def.displayName] ?? def.color;
+      const zoneColor = C.Color.fromCssColorString(colorHex);
+      const h = overlayHeight;
 
-      for (let i = 0; i < CLUSTER_AREAS.length; i++) {
-        const def = CLUSTER_AREAS[i];
-        const ring = effectiveRings[i];
-        const positions = C.Cartesian3.fromDegreesArray(ring.flat());
-        const centerLng = ring.reduce((a, p) => a + p[0], 0) / ring.length;
-        const centerLat = ring.reduce((a, p) => a + p[1], 0) / ring.length;
-        const zoneColor = C.Color.fromCssColorString(def.color);
-        const h = overlayHeight;
+      const area = viewer.entities.add({
+        name: def.displayName,
+        show: initialShow,
+        polygon: {
+          hierarchy: ringHierarchy(C, ring, h),
+          material: zoneColor.withAlpha(fillAlphaRef.current),
+          outline: false,
+          height: h,
+          heightReference: h > 0 ? undefined : C.HeightReference.CLAMP_TO_GROUND,
+          extrudedHeight: h > 0 ? h + 1 : undefined,
+        },
+        polyline: {
+          positions: ringOutlinePositions(C, ring, h),
+          width: 2.5,
+          material: zoneColor,
+          clampToGround: h === 0,
+        },
+      });
+      area._clusterName = def.cluster;
+      area._displayName = def.displayName;
+      area._areaIndex = i;
+      area._zoneColor = zoneColor;
 
-        const area = viewer.entities.add({
-          name: def.displayName,
-          show: initialShow,
-          polygon: {
-            hierarchy: h > 0
-              ? C.Cartesian3.fromDegreesArrayHeights(ring.flatMap(([lng, lat]) => [lng, lat, h]))
-              : positions,
-            material: zoneColor.withAlpha(fillAlphaRef.current),
-            outline: false,
-            height: h,
-            heightReference: h > 0 ? undefined : C.HeightReference.CLAMP_TO_GROUND,
-            extrudedHeight: h > 0 ? h + 1 : undefined,
-          },
-          polyline: {
-            positions: h > 0
-              ? C.Cartesian3.fromDegreesArrayHeights(ring.flatMap(([lng, lat]) => [lng, lat, h]))
-              : [...positions, positions[0]],
-            width: 2.5,
-            material: zoneColor,
-            clampToGround: h === 0,
-          },
-        });
-        area._clusterName = def.cluster;
-        area._displayName = def.displayName;
-        area._areaIndex = i;
-        area._zoneColor = zoneColor;
-
-        const label = viewer.entities.add({
-          position: C.Cartesian3.fromDegrees(centerLng, centerLat, Math.max(h + 60, 60)),
-          show: initialShow,
-          label: def.hideLabel ? undefined : {
-            text: def.displayName,
-            font: "700 15px 'Poppins', system-ui, sans-serif",
-            fillColor: C.Color.WHITE,
-            style: C.LabelStyle.FILL_AND_OUTLINE,
-            outlineColor: C.Color.fromCssColorString("#0d1117").withAlpha(0.9),
-            outlineWidth: 4,
-            showBackground: false,
-            show: true,
-            disableDepthTestDistance: Number.POSITIVE_INFINITY,
-          },
-        });
-        label._areaIndex = i;
-        entities.set(def.displayName, { area, label });
-      }
-    } else {
-      // Update polygon geometry in place — avoids tearing down hover state.
-      for (let i = 0; i < CLUSTER_AREAS.length; i++) {
-        const def = CLUSTER_AREAS[i];
-        const entry = entities.get(def.displayName);
-        if (!entry) continue;
-        const ring = effectiveRings[i];
-        const positions = C.Cartesian3.fromDegreesArray(ring.flat());
-        const centerLng = ring.reduce((a, p) => a + p[0], 0) / ring.length;
-        const centerLat = ring.reduce((a, p) => a + p[1], 0) / ring.length;
-        const h = overlayHeight;
-        const isHovered = hoveredRef.current === def.displayName;
-
-        entry.area.polygon.hierarchy = h > 0
-          ? C.Cartesian3.fromDegreesArrayHeights(ring.flatMap(([lng, lat]) => [lng, lat, h]))
-          : positions;
-        entry.area.polygon.height = h;
-        entry.area.polygon.heightReference = h > 0 ? undefined : C.HeightReference.CLAMP_TO_GROUND;
-        entry.area.polygon.extrudedHeight = h > 0 ? h + 1 : undefined;
-        entry.area.polygon.material = entry.area._zoneColor.withAlpha(
-          isHovered ? 0.30 : fillAlphaRef.current,
-        );
-        entry.area.polyline.positions = h > 0
-          ? C.Cartesian3.fromDegreesArrayHeights(ring.flatMap(([lng, lat]) => [lng, lat, h]))
-          : [...positions, positions[0]];
-        entry.area.polyline.clampToGround = h === 0;
-        entry.label.position = C.Cartesian3.fromDegrees(centerLng, centerLat, Math.max(h + 60, 60));
-      }
+      const label = viewer.entities.add({
+        position: C.Cartesian3.fromDegrees(centerLng, centerLat, Math.max(h + 60, 60)),
+        show: initialShow,
+        label: def.hideLabel ? undefined : {
+          text: def.displayName,
+          font: "700 15px 'Poppins', system-ui, sans-serif",
+          fillColor: C.Color.WHITE,
+          style: C.LabelStyle.FILL_AND_OUTLINE,
+          outlineColor: C.Color.fromCssColorString("#0d1117").withAlpha(0.9),
+          outlineWidth: 4,
+          showBackground: false,
+          show: true,
+          disableDepthTestDistance: Number.POSITIVE_INFINITY,
+        },
+      });
+      label._areaIndex = i;
+      entities.set(def.displayName, { area, label });
     }
 
     viewer.scene.requestRender?.();
-  }, [viewer, effectiveRingsKey, overlayHeight]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [viewer]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Update polygon geometry when custom rings or height change.
+  useEffect(() => {
+    if (!viewer || viewer.isDestroyed()) return;
+    const C = window.Cesium;
+    const entities = entitiesRef.current;
+    if (entities.size === 0) return;
+
+    for (let i = 0; i < CLUSTER_AREAS.length; i++) {
+      const def = CLUSTER_AREAS[i];
+      const entry = entities.get(def.displayName);
+      if (!entry) continue;
+      const ring = effectiveRings[i];
+      const isHovered = hoveredRef.current === def.displayName;
+      setRingGeometry(C, entry, ring, overlayHeight, fillAlphaRef.current, isHovered);
+    }
+
+    viewer.scene.requestRender?.();
+  }, [viewer, effectiveRingsKey, overlayHeight, effectiveRings]);
 
   // Refresh base fill alpha when the debug slider changes (preserve hover).
   useEffect(() => {
@@ -325,6 +212,26 @@ export function AreaOutlines({ viewer }: { viewer: any }) {
     }
     viewer?.scene.requestRender?.();
   }, [viewer, fillAlpha]);
+
+  // Per-cluster zone colour updates (outline/fill only — not Gaussian splats).
+  useEffect(() => {
+    if (!viewer) return;
+    const C = window.Cesium;
+    for (const def of CLUSTER_AREAS) {
+      const entry = entitiesRef.current.get(def.displayName);
+      if (!entry) continue;
+      const hex = clusterZoneColors[def.displayName] ?? def.color;
+      const zoneColor = C.Color.fromCssColorString(hex);
+      entry.area._zoneColor = zoneColor;
+      const isHovered = hoveredRef.current === def.displayName;
+      entry.area.polygon.material = zoneColor.withAlpha(isHovered ? 0.30 : fillAlphaRef.current);
+      entry.area.polyline.material = zoneColor;
+      if (entry.label.label) {
+        entry.label.label.fillColor = isHovered ? zoneColor : C.Color.WHITE;
+      }
+    }
+    viewer.scene.requestRender?.();
+  }, [viewer, clusterZoneColors, fillAlpha]);
 
   // Persistent hover / click handler — never recreated on ring updates.
   useEffect(() => {
@@ -340,7 +247,7 @@ export function AreaOutlines({ viewer }: { viewer: any }) {
       const pt = pickGroundLngLat(viewer, screenPos);
       if (!pt) return null;
       for (let i = 0; i < CLUSTER_AREAS.length; i++) {
-        if (pip(pt[0], pt[1], ringsRef.current[i]))
+        if (pointInRing(pt[0], pt[1], ringsRef.current[i]))
           return { displayName: CLUSTER_AREAS[i].displayName, cluster: CLUSTER_AREAS[i].cluster };
       }
       return null;

@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { useDebugStore, type ClusterCam } from "../../store/debugStore";
 import { useUIStore, LAYOUTS } from "../../store/uiStore";
-import { flyToCluster } from "../../cesium/cameraControl";
+import { captureClusterCam, flyToClusterCam, formatClusterCam } from "../../cesium/cameraControl";
+import { useLightingStore } from "../../store/lightingStore";
+import { applyWorldTerrainWithWaterMask } from "../../cesium/terrain";
 import { CLUSTER_AREAS } from "../../types";
+import { LightingControls } from "./LightingControls";
 
 interface Telemetry {
   lat: number; lng: number; alt: number; heading: number; pitch: number;
@@ -47,14 +50,40 @@ function NumInput({ value, onChange, step = 1, min, max }: {
   );
 }
 
-function CamEditor({ cluster, cam }: { cluster: string; cam: ClusterCam }) {
+function CamEditor({
+  cluster,
+  cam,
+  viewer,
+}: {
+  cluster: string;
+  cam: ClusterCam;
+  viewer: any;
+}) {
   const setClusterCamera = useDebugStore((s) => s.setClusterCamera);
   const [localCam, setLocalCam] = useState<ClusterCam>(cam);
-  const set = (k: keyof ClusterCam, v: number) => {
-    const next = { ...localCam, [k]: v };
+  const [setFeedback, setSetFeedback] = useState(false);
+
+  useEffect(() => {
+    setLocalCam(cam);
+  }, [cam]);
+
+  const applyCam = (next: ClusterCam) => {
     setLocalCam(next);
     setClusterCamera(cluster, next);
   };
+
+  const set = (k: keyof ClusterCam, v: number) => {
+    applyCam({ ...localCam, [k]: v });
+  };
+
+  const setFromCurrent = () => {
+    const captured = captureClusterCam(viewer);
+    if (!captured) return;
+    applyCam(captured);
+    setSetFeedback(true);
+    setTimeout(() => setSetFeedback(false), 1800);
+  };
+
   return (
     <div style={{ background: "#0f172a", borderRadius: 6, padding: "8px 10px", marginBottom: 8 }}>
       <div style={{ fontSize: 12, fontWeight: 600, color: "#cbd5e1", marginBottom: 6 }}>{cluster}</div>
@@ -65,6 +94,24 @@ function CamEditor({ cluster, cam }: { cluster: string; cam: ClusterCam }) {
             onChange={(v) => set(k, v)} />
         </Row>
       ))}
+      <button
+        type="button"
+        onClick={setFromCurrent}
+        disabled={!viewer}
+        style={{
+          marginTop: 6,
+          width: "100%",
+          padding: "5px 0",
+          borderRadius: 5,
+          fontSize: 11,
+          border: `1px solid ${setFeedback ? "#16a34a" : "#334155"}`,
+          background: setFeedback ? "#14532d" : "#1e293b",
+          color: setFeedback ? "#4ade80" : "#94a3b8",
+          cursor: viewer ? "pointer" : "not-allowed",
+        }}
+      >
+        {setFeedback ? "✓ Set from current camera" : "Set from current camera"}
+      </button>
     </div>
   );
 }
@@ -100,6 +147,7 @@ export function DebugPanel({ viewer }: { viewer: any }) {
   const [cursor, setCursor] = useState<{ lat: number; lng: number; terrainH: number } | null>(null);
   const [copied, setCopied] = useState(false);
   const [cursorCopied, setCursorCopied] = useState(false);
+  const [overviewSetFeedback, setOverviewSetFeedback] = useState(false);
   const [selectedZone, setSelectedZone] = useState(CLUSTER_AREAS[0].displayName);
   const tickRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const terrainInitRef = useRef(false);
@@ -109,6 +157,7 @@ export function DebugPanel({ viewer }: { viewer: any }) {
   const cursorHandlerRef = useRef<any>(null);
 
   const fillAlpha = useDebugStore((s) => s.fillAlpha);
+  const clusterZoneColors = useDebugStore((s) => s.clusterZoneColors);
   const overlayHeight = useDebugStore((s) => s.overlayHeight);
   const clusterCameras = useDebugStore((s) => s.clusterCameras);
   const overviewCam = useDebugStore((s) => s.overviewCam);
@@ -122,6 +171,7 @@ export function DebugPanel({ viewer }: { viewer: any }) {
   const drawingPoints = useDebugStore((s) => s.drawingPoints);
 
   const setFillAlpha = useDebugStore((s) => s.setFillAlpha);
+  const setClusterZoneColor = useDebugStore((s) => s.setClusterZoneColor);
   const setOverlayHeight = useDebugStore((s) => s.setOverlayHeight);
   const setOverviewCam = useDebugStore((s) => s.setOverviewCam);
   const setLandmarkCamOffset = useDebugStore((s) => s.setLandmarkCamOffset);
@@ -188,9 +238,9 @@ export function DebugPanel({ viewer }: { viewer: any }) {
     if (terrainMode === "flat") {
       viewer.terrainProvider = new C.EllipsoidTerrainProvider();
     } else {
-      C.createWorldTerrainAsync().then((tp: any) => {
-        if (!viewer.isDestroyed()) viewer.terrainProvider = tp;
-      }).catch(() => {});
+      applyWorldTerrainWithWaterMask(viewer, C).catch((err) =>
+        console.warn("World terrain with water mask failed:", err),
+      );
     }
   }, [viewer, terrainMode]);
 
@@ -200,7 +250,11 @@ export function DebugPanel({ viewer }: { viewer: any }) {
     const C = window.Cesium;
     const layers = viewer.imageryLayers;
     const apply = (prov: any) => {
-      if (!viewer.isDestroyed()) { layers.removeAll(); layers.addImageryProvider(prov); }
+      if (!viewer.isDestroyed()) {
+        layers.removeAll();
+        layers.addImageryProvider(prov);
+        useLightingStore.getState().applySceneToViewer();
+      }
     };
     if (imageryMode === "osm") {
       apply(new C.UrlTemplateImageryProvider({
@@ -233,13 +287,27 @@ export function DebugPanel({ viewer }: { viewer: any }) {
   const flyCluster = (cluster: string) => {
     if (!viewer) return;
     const cam = useDebugStore.getState().clusterCameras[cluster];
-    if (cam) flyToCluster(cam.lng, cam.lat, cam.altitude, cam.heading, cam.pitch, true);
+    if (cam) flyToClusterCam(cam);
+  };
+
+  const setOverviewFromCurrent = () => {
+    const captured = captureClusterCam(viewer);
+    if (!captured) return;
+    setOverviewCam(captured);
+    setOverviewSetFeedback(true);
+    setTimeout(() => setOverviewSetFeedback(false), 1800);
   };
 
   const copyCamera = () => {
     const t = telRef.current;
     if (!t) return;
-    const s = `{ lng: ${t.lng}, lat: ${t.lat}, altitude: ${t.alt}, heading: ${t.heading}, pitch: ${t.pitch} }`;
+    const s = formatClusterCam({
+      lng: t.lng,
+      lat: t.lat,
+      altitude: t.alt,
+      heading: t.heading,
+      pitch: t.pitch,
+    });
     navigator.clipboard.writeText(s).then(() => {
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
@@ -247,9 +315,9 @@ export function DebugPanel({ viewer }: { viewer: any }) {
   };
 
   const panelStyle: React.CSSProperties = {
-    position: "fixed", top: 52, right: 12,
+    position: "fixed", bottom: 52, right: 16,
     width: 324,
-    maxHeight: "calc(100vh - 80px)",
+    maxHeight: "calc(100vh - 120px)",
     overflowY: "auto",
     background: "#0d1117ee",
     backdropFilter: "blur(16px)",
@@ -264,11 +332,11 @@ export function DebugPanel({ viewer }: { viewer: any }) {
 
   return (
     <>
-      {/* Toggle button — top right */}
+      {/* Toggle button — bottom right */}
       <button
         onClick={() => setOpen((o) => !o)}
         style={{
-          position: "fixed", top: 14, right: 12,
+          position: "fixed", bottom: 16, right: 16,
           zIndex: 301,
           background: "#0d1117e8",
           border: "1px solid #1e293b",
@@ -397,10 +465,28 @@ export function DebugPanel({ viewer }: { viewer: any }) {
                     onChange={(v) => setOverviewCam({ [k]: v })} />
                 </Row>
               ))}
+              <button
+                type="button"
+                onClick={setOverviewFromCurrent}
+                disabled={!viewer}
+                style={{
+                  marginTop: 6,
+                  width: "100%",
+                  padding: "5px 0",
+                  borderRadius: 5,
+                  fontSize: 11,
+                  border: `1px solid ${overviewSetFeedback ? "#16a34a" : "#334155"}`,
+                  background: overviewSetFeedback ? "#14532d" : "#1e293b",
+                  color: overviewSetFeedback ? "#4ade80" : "#94a3b8",
+                  cursor: viewer ? "pointer" : "not-allowed",
+                }}
+              >
+                {overviewSetFeedback ? "✓ Set from current camera" : "Set from current camera"}
+              </button>
             </div>
             <button onClick={() => {
               if (!viewer) return;
-              flyToCluster(overviewCam.lng, overviewCam.lat, overviewCam.altitude, overviewCam.heading, overviewCam.pitch, false);
+              flyToClusterCam(overviewCam, 2);
             }} style={{
               width: "100%", marginBottom: 10,
               padding: "5px 0", borderRadius: 5, fontSize: 11,
@@ -413,7 +499,7 @@ export function DebugPanel({ viewer }: { viewer: any }) {
           <Section title="Cluster Cameras">
             {Object.entries(clusterCameras).map(([cluster, cam]) => (
               <div key={cluster}>
-                <CamEditor cluster={cluster} cam={cam} />
+                <CamEditor cluster={cluster} cam={cam} viewer={viewer} />
                 <button onClick={() => flyCluster(cluster)} style={{
                   width: "100%", marginTop: -4, marginBottom: 10,
                   padding: "5px 0", borderRadius: 5, fontSize: 11,
@@ -447,6 +533,20 @@ export function DebugPanel({ viewer }: { viewer: any }) {
 
           {/* Area Appearance */}
           <Section title="Area Appearance">
+            {CLUSTER_AREAS.map((area) => (
+              <Row key={area.displayName} label={area.displayName.split(" ")[0]}>
+                <input
+                  type="color"
+                  value={clusterZoneColors[area.displayName] ?? area.color}
+                  onChange={(e) => setClusterZoneColor(area.displayName, e.target.value)}
+                  style={{ width: 36, height: 24, padding: 0, border: "1px solid #334155", borderRadius: 4, cursor: "pointer", background: "transparent" }}
+                  title={`${area.displayName} zone colour`}
+                />
+                <span style={{ fontSize: 11, color: "#94a3b8", flex: 1 }}>
+                  {clusterZoneColors[area.displayName] ?? area.color}
+                </span>
+              </Row>
+            ))}
             <Row label="Fill α">
               <input type="range" min={0} max={0.6} step={0.01} value={fillAlpha}
                 onChange={(e) => setFillAlpha(Number(e.target.value))}
@@ -559,6 +659,11 @@ export function DebugPanel({ viewer }: { viewer: any }) {
                 </TabBtn>
               ))}
             </div>
+          </Section>
+
+          {/* Scene Lighting — globe / aerial / cluster presets */}
+          <Section title="Scene Lighting">
+            <LightingControls compact />
           </Section>
 
           {/* Imagery */}

@@ -50,6 +50,8 @@ export interface LayerToggles {
   columns: boolean;
   flags: boolean;
   metro: boolean;
+  /** Category 3D bar charts beside landmarks in cluster view. */
+  bars3d: boolean;
 }
 
 export const NATIONALITIES = [
@@ -85,6 +87,12 @@ export const CLUSTER_CAMERA: Record<string, { lng: number; lat: number; altitude
   "Dubai Marina":   { lng: 55.137,  lat: 25.069, altitude: 3000, heading: 0 },
 };
 
+/** Hero imagery for cluster right-panel headers (served from /public). */
+export const CLUSTER_IMAGES: Record<string, string> = {
+  "Downtown Dubai": "/images/clusters/downtown-dubai.jpg",
+  "Dubai Marina": "/images/clusters/dubai-marina.jpg",
+};
+
 export const DUBAI_OVERVIEW = { lng: 55.20, lat: 24.92, altitude: 38000, heading: 0, pitch: -60 };
 
 /**
@@ -98,9 +106,8 @@ export const CLUSTER_TILESETS: Record<string, number | number[] | null> = {
 };
 
 /**
- * OSM-sourced area outlines. Each entry maps a display label + optional
- * Nominatim query to a cluster name (several areas can share one cluster).
- * Used as fallback coordinates if Nominatim is unavailable.
+ * Cluster area outlines on the aerial map. `fallback` is the canonical polygon
+ * shape; osmQuery is kept for reference / future tooling only.
  */
 export const CLUSTER_AREAS: Array<{
   displayName: string;

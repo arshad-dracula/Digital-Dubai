@@ -10,7 +10,8 @@
 // ============================================================
 
 import { useVenueStore } from "../store/venueStore";
-import { useDebugStore } from "../store/debugStore";
+import { useDebugStore, type ClusterCam } from "../store/debugStore";
+import { useLightingStore } from "../store/lightingStore";
 
 type Cartesian3 = any;
 
@@ -24,58 +25,6 @@ export const DUBAI_AERIAL = {
 };
 // Dubai marker (globe entry pulse sits here)
 export const DUBAI_MARKER = { lng: 55.2708, lat: 25.2048 };
-
-// Globe view = neutral daylight; city view = warm graded imagery.
-interface LightingPreset {
-  background: string;
-  enableLighting: boolean;
-  fog: boolean;
-  fogDensity: number;
-  fogMinBrightness: number;
-  groundAtmosphere: boolean;
-  waterMask: boolean;
-  lightIntensity: number;
-  sunAzimuth: number;
-  sunElevation: number;
-  hazeHue: number;
-  hazeSaturation: number;
-  hazeBrightness: number;
-  imagery: { brightness: number; contrast: number; saturation: number; gamma: number };
-}
-
-const GLOBE_LIGHTING: LightingPreset = {
-  background: "#000000",
-  enableLighting: true,
-  fog: false,
-  fogDensity: 0,
-  fogMinBrightness: 0,
-  groundAtmosphere: true,
-  waterMask: false,
-  lightIntensity: 2.5,
-  sunAzimuth: 57,
-  sunElevation: 29,
-  hazeHue: 0,
-  hazeSaturation: 0,
-  hazeBrightness: 0,
-  imagery: { brightness: 1, contrast: 1, saturation: 1, gamma: 1 },
-};
-
-const CITY_LIGHTING: LightingPreset = {
-  background: "#0d1117",
-  enableLighting: true,
-  fog: true,
-  fogDensity: 0.0012,
-  fogMinBrightness: 0.5,
-  groundAtmosphere: true,
-  waterMask: true,
-  lightIntensity: 1.8,
-  sunAzimuth: 23,
-  sunElevation: 19,
-  hazeHue: 0,
-  hazeSaturation: 0.01,
-  hazeBrightness: 0.2,
-  imagery: { brightness: 1.05, contrast: 1.05, saturation: 1.45, gamma: 1.18 },
-};
 
 let _viewer: any = null;
 let _orbitPivot: Cartesian3 | null = null;
@@ -130,68 +79,36 @@ export function bindViewer(viewer: any) {
   ensureCameraControls();
 }
 
-function applyLighting(mode: "globe" | "city") {
-  if (!_viewer || _viewer.isDestroyed()) return;
-  const C = window.Cesium;
-  const scene = _viewer.scene;
-  const cfg = mode === "globe" ? GLOBE_LIGHTING : CITY_LIGHTING;
-  try {
-    scene.backgroundColor = C.Color.fromCssColorString(cfg.background);
-    scene.globe.enableLighting = cfg.enableLighting;
-    scene.globe.showGroundAtmosphere = cfg.groundAtmosphere;
-    scene.globe.depthTestAgainstTerrain = true;
-    if ("showWaterEffect" in scene.globe) scene.globe.showWaterEffect = cfg.waterMask;
-
-    try {
-      scene.light = makeSunLight(cfg.sunAzimuth, cfg.sunElevation, cfg.lightIntensity);
-    } catch {
-      if (scene.light) scene.light.intensity = cfg.lightIntensity;
-    }
-
-    if (scene.skyAtmosphere) {
-      scene.skyAtmosphere.show = true;
-      scene.skyAtmosphere.hueShift = cfg.hazeHue;
-      scene.skyAtmosphere.saturationShift = cfg.hazeSaturation;
-      scene.skyAtmosphere.brightnessShift = cfg.hazeBrightness;
-    }
-    scene.fog.enabled = cfg.fog;
-    scene.fog.density = cfg.fogDensity;
-    scene.fog.minimumBrightness = cfg.fogMinBrightness;
-
-    const layer = scene.imageryLayers.length ? scene.imageryLayers.get(0) : null;
-    if (layer) {
-      layer.brightness = cfg.imagery.brightness;
-      layer.contrast = cfg.imagery.contrast;
-      layer.saturation = cfg.imagery.saturation;
-      layer.gamma = cfg.imagery.gamma;
-    }
-    scene.requestRender?.();
-  } catch (e) {
-    console.warn("applyLighting failed:", e);
-  }
+function applyLighting(mode: "globe" | "aerial", duration?: number) {
+  const view = mode === "globe" ? "globe" : "aerial";
+  useLightingStore.getState().syncSceneView(view, { duration });
   ensureCameraControls();
 }
 
-function makeSunLight(azimuthDeg: number, elevationDeg: number, intensity: number) {
-  const C = window.Cesium;
-  const dubaiRef = C.Cartesian3.fromDegrees(55.27, 25.2, 0);
-  const enuMat = C.Transforms.eastNorthUpToFixedFrame(dubaiRef);
-  const az = C.Math.toRadians(azimuthDeg);
-  const el = C.Math.toRadians(elevationDeg);
-  const enuDir = new C.Cartesian3(
-    Math.cos(el) * Math.sin(az),
-    Math.cos(el) * Math.cos(az),
-    Math.sin(el),
-  );
-  const ecefToSun = new C.Cartesian3();
-  C.Matrix4.multiplyByPointAsVector(enuMat, enuDir, ecefToSun);
-  C.Cartesian3.normalize(ecefToSun, ecefToSun);
-  const dir = C.Cartesian3.negate(ecefToSun, new C.Cartesian3());
-  return new C.DirectionalLight({ direction: dir, intensity });
+export const applyGlobeLighting = () => applyLighting("globe", 3000);
+export const applyCityLighting = () => applyLighting("aerial", 5600);
+
+/** Saved lighting fields (e.g. debug presets / localStorage). */
+export interface SavedLightingConfig {
+  waterMask?: boolean;
 }
 
-export const applyGlobeLighting = () => applyLighting("globe");
-export const applyCityLighting = () => applyLighting("city");
+/** Apply a saved lighting preset and sync UI state (water mask checkbox). */
+export function loadLightingPreset(config: SavedLightingConfig) {
+  if (config.waterMask !== undefined) {
+    useLightingStore.getState().updatePreset({ waterMask: config.waterMask });
+  } else {
+    useLightingStore.getState().applySceneToViewer();
+  }
+  const { presets, sceneView } = useLightingStore.getState();
+  return config.waterMask ?? presets[sceneView].waterMask;
+}
+
+/** Runtime toggle — animated water on the globe (requires terrain water mask). */
+export function applyWaterEffect() {
+  if (!_viewer || _viewer.isDestroyed()) return;
+  useLightingStore.getState().applySceneToViewer();
+}
 
 // ---- Orbit pivot ---------------------------------------------------
 // Left-drag rotates around a world-space pivot via lookAtTransform.
@@ -538,6 +455,44 @@ export function flyToCluster(
   });
 }
 
+/** Read the viewer's current camera as a cluster/aerial preset (direct position). */
+export function captureClusterCam(viewer: any): ClusterCam | null {
+  if (!viewer || viewer.isDestroyed()) return null;
+  const C = window.Cesium;
+  const cart = viewer.camera.positionCartographic;
+  if (!cart) return null;
+  return {
+    lng: +C.Math.toDegrees(cart.longitude).toFixed(6),
+    lat: +C.Math.toDegrees(cart.latitude).toFixed(6),
+    altitude: Math.round(cart.height),
+    heading: +C.Math.toDegrees(viewer.camera.heading).toFixed(1),
+    pitch: +C.Math.toDegrees(viewer.camera.pitch).toFixed(1),
+  };
+}
+
+/** Fly to an exact camera position (lng/lat/alt = camera cartographic, not orbit target). */
+export function flyToClusterCam(cam: ClusterCam, duration = 2.2) {
+  if (!_viewer) return;
+  const C = window.Cesium;
+  clearOrbitPivot();
+  ensureCameraControls();
+  _viewer.camera.flyTo({
+    destination: C.Cartesian3.fromDegrees(cam.lng, cam.lat, cam.altitude),
+    orientation: {
+      heading: C.Math.toRadians(cam.heading),
+      pitch: C.Math.toRadians(cam.pitch),
+      roll: 0,
+    },
+    duration,
+    easingFunction: C.EasingFunction.CUBIC_IN_OUT,
+    complete: () => ensureCameraControls(),
+  });
+}
+
+export function formatClusterCam(cam: ClusterCam): string {
+  return `{ lng: ${cam.lng}, lat: ${cam.lat}, altitude: ${cam.altitude}, heading: ${cam.heading}, pitch: ${cam.pitch} }`;
+}
+
 // Fly back out to the aerial overview (free orbit, no pivot lock).
 export function flyToAerial() {
   if (!_viewer) return;
@@ -576,7 +531,6 @@ export function bootInSpace() {
       roll: C.Math.toRadians(52.16),
     },
   });
-  applyGlobeLighting();
 }
 
 // Gently swing the globe so Dubai is centred top-down. Resolves when
@@ -595,8 +549,8 @@ export function centerGlobeOnDubai(): Promise<void> {
   });
 }
 
-// The cinematic 4s fly-in: space → Dubai aerial overview. Switches to
-// city lighting on arrival. Resolves when the camera lands.
+// The cinematic 4s fly-in: space → Dubai aerial overview. Lighting switches
+// to the dubai preset when phase becomes "aerial" (see LightingSync).
 export function flyToDubaiEntry(): Promise<void> {
   return new Promise((resolve) => {
     if (!_viewer) return resolve();
@@ -614,8 +568,6 @@ export function flyToDubaiEntry(): Promise<void> {
       easingFunction: C.EasingFunction.CUBIC_IN_OUT,
       complete: () => {
         if (_viewer.isDestroyed()) return resolve();
-        applyCityLighting();
-        // settle into the framed aerial overview
         _viewer.camera.flyTo({
           destination: C.Cartesian3.fromDegrees(d.lng, d.lat, d.height),
           orientation: {
@@ -629,8 +581,6 @@ export function flyToDubaiEntry(): Promise<void> {
         });
       },
     });
-    // re-enable fog/atmosphere partway for a smooth haze transition
-    setTimeout(() => applyCityLighting(), 2600);
   });
 }
 

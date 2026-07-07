@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { useCesiumViewer } from "../../hooks/useCesiumViewer";
-import { flyToCluster, flyToAerial } from "../../cesium/cameraControl";
+import { flyToClusterCam, flyToAerial } from "../../cesium/cameraControl";
 import { useVenueStore } from "../../store/venueStore";
 import { useDebugStore } from "../../store/debugStore";
 import { HeatmapLayer } from "./HeatmapLayer";
@@ -14,6 +14,8 @@ import { MetroLines } from "./MetroLines";
 import { ScenarioLayer } from "./ScenarioLayer";
 import { LandmarkCharts3D } from "./LandmarkCharts3D";
 import { Landmark3DBars } from "./Landmark3DBars";
+import { LightingDebugPanel } from "./LightingDebugPanel";
+import { LightingSync } from "./LightingSync";
 import { CesiumErrorBoundary } from "./CesiumErrorBoundary";
 
 /**
@@ -35,7 +37,7 @@ export function CesiumViewer({ topOffset = 170 }: { topOffset?: number }) {
     if (!viewer || activeVenue || phase !== "aerial") return;
     if (activeCluster) {
       const cam = clusterCameras[activeCluster];
-      if (cam) flyToCluster(cam.lng, cam.lat, cam.altitude, cam.heading ?? 0, cam.pitch ?? -55, true);
+      if (cam) flyToClusterCam(cam);
     } else {
       flyToAerial();
     }
@@ -57,6 +59,8 @@ export function CesiumViewer({ topOffset = 170 }: { topOffset?: number }) {
           <Landmark3DBars viewer={viewer} />
           <CloudLayer viewer={viewer} />
           <DebugPanel viewer={viewer} />
+          <LightingSync viewer={viewer} />
+          <LightingDebugPanel viewer={viewer} />
         </CesiumErrorBoundary>
       )}
     </>

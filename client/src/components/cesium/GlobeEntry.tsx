@@ -3,7 +3,7 @@ import { useVenueStore } from "../../store/venueStore";
 import {
   centerGlobeOnDubai,
   flyToDubaiEntry,
-  applyGlobeLighting,
+  applyCityLighting,
   DUBAI_MARKER,
 } from "../../cesium/cameraControl";
 
@@ -34,14 +34,33 @@ export function GlobeEntry({ viewer }: { viewer: any }) {
 
     const addMarker = () => {
       if (cancelled || viewer.isDestroyed()) return;
-      markerRef.current = viewer.entities.add({
+      let phase01 = 0;
+      pulseRef.current = viewer.entities.add({
         position: pos,
         point: {
-          pixelSize: 16,
-          color: C.Color.fromCssColorString("#00D4AA"),
-          outlineColor: C.Color.fromCssColorString("#00D4AA").withAlpha(0.3),
-          outlineWidth: 8,
+          pixelSize: new C.CallbackProperty(() => {
+            phase01 += 0.03;
+            return 18 + 22 * Math.abs(Math.sin(phase01));
+          }, false),
+          color: new C.CallbackProperty(() => {
+            const a = 0.08 + 0.22 * Math.abs(Math.sin(phase01));
+            return C.Color.fromCssColorString("#00D4AA").withAlpha(a);
+          }, false),
+          outlineWidth: 0,
           disableDepthTestDistance: Number.MAX_VALUE,
+        },
+      });
+
+      markerRef.current = viewer.entities.add({
+        position: pos,
+        billboard: {
+          image: "/images/uae-flag.svg",
+          width: 52,
+          height: 36,
+          verticalOrigin: C.VerticalOrigin.BOTTOM,
+          disableDepthTestDistance: Number.MAX_VALUE,
+          scaleByDistance: new C.NearFarScalar(2e6, 1.35, 2e7, 0.55),
+          translucencyByDistance: new C.NearFarScalar(2e6, 1.0, 2.5e7, 0.85),
         },
         label: {
           text: "Dubai",
@@ -50,33 +69,14 @@ export function GlobeEntry({ viewer }: { viewer: any }) {
           outlineColor: C.Color.BLACK,
           outlineWidth: 4,
           style: C.LabelStyle.FILL_AND_OUTLINE,
-          pixelOffset: new C.Cartesian2(0, -28),
+          pixelOffset: new C.Cartesian2(0, -42),
           disableDepthTestDistance: Number.MAX_VALUE,
         },
         properties: { _dubaiGlobeMarker: true },
       });
-
-      let phase01 = 0;
-      pulseRef.current = viewer.entities.add({
-        position: pos,
-        point: {
-          pixelSize: new C.CallbackProperty(() => {
-            phase01 += 0.03;
-            return 10 + 14 * Math.abs(Math.sin(phase01));
-          }, false),
-          color: new C.CallbackProperty(() => {
-            const a = 0.1 + 0.25 * Math.abs(Math.sin(phase01));
-            return C.Color.fromCssColorString("#00D4AA").withAlpha(a);
-          }, false),
-          outlineWidth: 0,
-          disableDepthTestDistance: Number.MAX_VALUE,
-        },
-      });
     };
 
-    // Restore globe lighting (covers the return-from-aerial path), then fly
-    // out to the centred top-down globe view and drop the marker.
-    applyGlobeLighting();
+    // Centre the globe, then drop the Dubai marker.
     const t = setTimeout(() => {
       centerGlobeOnDubai().then(() => addMarker());
     }, 600);
@@ -104,7 +104,8 @@ export function GlobeEntry({ viewer }: { viewer: any }) {
     const enter = () => {
       if (enteringRef.current) return;
       enteringRef.current = true;
-      // Reveal the UI partway through the 4s descent.
+      // Switch to Dubai aerial grade (bright + warm tint) as the descent begins.
+      applyCityLighting();
       setTimeout(() => setAppReady(true), 2400);
       flyToDubaiEntry().then(() => {
         if (viewer.isDestroyed()) return;
@@ -153,7 +154,7 @@ export function GlobeEntry({ viewer }: { viewer: any }) {
         animation: "globeHintPulse 2s ease-in-out infinite",
       }}
     >
-      Click <span style={{ color: "#00D4AA", fontWeight: 600 }}>Dubai</span> to explore
+      Click the <span style={{ color: "#00D4AA", fontWeight: 600 }}>UAE flag</span> on Dubai to explore
     </div>
   );
 }

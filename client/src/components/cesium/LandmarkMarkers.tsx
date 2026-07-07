@@ -2,12 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import { useVenueStore } from "../../store/venueStore";
 import { useFilterStore } from "../../store/filterStore";
 import { useDebugStore } from "../../store/debugStore";
-import { clearOrbitPivot, flyToCluster, setOrbitPivot } from "../../cesium/cameraControl";
+import { flyToClusterCam } from "../../cesium/cameraControl";
 import {
   pinOffsetAboveRoof,
   roofHeightMeters,
   sampleLandmarkPinAltitudes,
-} from "../../cesium/landmarkHeight";
+} from "../../portable/landmarkCamera/landmarkHeight";
+import { useLandmarkCameraTransition } from "../../portable/landmarkCamera/useLandmarkCameraTransition";
 import { CATEGORY_COLORS } from "../../types";
 import { LANDMARKS, getLandmarkCategories } from "../../data/landmarks";
 
@@ -57,55 +58,32 @@ export function LandmarkMarkers({ viewer }: { viewer: any }) {
   const phase = useVenueStore((s) => s.phase);
   const setActiveLandmark = useVenueStore((s) => s.setActiveLandmark);
   const clusterCameras = useDebugStore((s) => s.clusterCameras);
+  const landmarkPitchDeg = useDebugStore((s) => s.landmarkPitchDeg);
+  const landmarkHeadingDeg = useDebugStore((s) => s.landmarkHeadingDeg);
+  const landmarkDistFactor = useDebugStore((s) => s.landmarkDistFactor);
   const visible = useFilterStore((s) => s.layers.flags);
   const categoryFilter = useFilterStore((s) => s.filters.categories);
   const billboardsRef = useRef<any>(null);
   const labelsRef = useRef<any>(null);
-  const prevLandmarkRef = useRef<typeof activeLandmark>(null);
   const pinAltitudesRef = useRef<number[]>([]);
   const shownLandmarksRef = useRef<typeof LANDMARKS>([]);
   const [altReady, setAltReady] = useState(0);
 
-  // Fly to a clicked landmark — frame it, then pivot the camera around the pin
-  // so left-drag orbits it. Shared by both pin clicks and left-panel clicks
-  // (both just set activeLandmark; this effect performs the flight).
-  useEffect(() => {
-    const had = prevLandmarkRef.current;
-    prevLandmarkRef.current = activeLandmark;
-    if (phase !== "aerial" || !viewer || viewer.isDestroyed()) return;
-    const C = window.Cesium;
-
-    // landmark selected (and changed) → zoom in to it
-    if (activeLandmark && had?.id !== activeLandmark.id) {
-      const lm = activeLandmark;
-      const { landmarkPitchDeg, landmarkHeadingDeg, landmarkDistFactor } = useDebugStore.getState();
-      const roofH = lm.heightM;
-      const center = C.Cartesian3.fromDegrees(lm.lng, lm.lat, roofH * 0.55);
-      const hpr = new C.HeadingPitchRange(
-        C.Math.toRadians(landmarkHeadingDeg),
-        C.Math.toRadians(landmarkPitchDeg),
-        landmarkDistFactor * Math.max(roofH, 100)
-      );
-      clearOrbitPivot();
-      viewer.camera.flyToBoundingSphere(
-        new C.BoundingSphere(center, Math.max(roofH * 1.5, 150)),
-        {
-          duration: 1.8,
-          offset: hpr,
-          complete: () => {
-            if (!viewer.isDestroyed()) setOrbitPivot(center, hpr);
-          },
-        }
-      );
-      return;
-    }
-
-    // landmark panel closed (→ null) while a cluster is active: fly back out
-    if (had && !activeLandmark && activeCluster) {
+  useLandmarkCameraTransition({
+    viewer,
+    enabled: phase === "aerial",
+    activeLandmark,
+    cameraOffset: {
+      pitchDeg: landmarkPitchDeg,
+      headingDeg: landmarkHeadingDeg,
+      distFactor: landmarkDistFactor,
+    },
+    onRestoreView: () => {
+      if (!activeCluster) return;
       const cam = clusterCameras[activeCluster];
-      if (cam) flyToCluster(cam.lng, cam.lat, cam.altitude, cam.heading ?? 0, cam.pitch ?? -55);
-    }
-  }, [activeLandmark, activeCluster, phase, clusterCameras, viewer]);
+      if (cam) flyToClusterCam(cam);
+    },
+  });
 
   useEffect(() => {
     if (!viewer) return;

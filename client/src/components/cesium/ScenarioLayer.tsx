@@ -1,15 +1,17 @@
 import { useEffect, useRef } from "react";
 import { useScenarioStore } from "../../store/scenarioStore";
 import { useVenueStore } from "../../store/venueStore";
+import { scorePlacedPin } from "../../data/predict";
 import { CATEGORY_COLORS } from "../../types";
 
-// "Proposed venue" pin — a dashed ring in the sector colour with a small ✕
-// remove badge (no category icon).
-function proposedPinSvg(color: string): string {
+// Pin quality ring — dashed outer colour reflects location score.
+function proposedPinSvg(color: string, quality = 1): string {
+  const ringOpacity = Math.min(1, 0.45 + quality * 0.35);
+  const fillOpacity = Math.min(0.95, 0.55 + quality * 0.25);
   return `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="56" viewBox="0 0 40 56">
-    <circle cx="20" cy="18" r="14" fill="#0d1117dd" stroke="${color}" stroke-width="2.5" stroke-dasharray="4 3"/>
-    <circle cx="20" cy="18" r="5" fill="${color}"/>
-    <path d="M14,30 L20,50 L26,30Z" fill="${color}" opacity="0.85"/>
+    <circle cx="20" cy="18" r="14" fill="#0d1117dd" stroke="${color}" stroke-width="2.5" stroke-dasharray="4 3" opacity="${ringOpacity}"/>
+    <circle cx="20" cy="18" r="5" fill="${color}" opacity="${fillOpacity}"/>
+    <path d="M14,30 L20,50 L26,30Z" fill="${color}" opacity="${fillOpacity * 0.9}"/>
     <g transform="translate(30,6)">
       <circle r="7" fill="#ef4444" stroke="white" stroke-width="1.5"/>
       <path d="M-3,-3 L3,3 M3,-3 L-3,3" stroke="white" stroke-width="1.8" stroke-linecap="round"/>
@@ -45,11 +47,23 @@ export function ScenarioLayer({ viewer }: { viewer: any }) {
       const cart = ray && viewer.scene.globe.pick(ray, viewer.scene);
       if (!cart) return;
       const c = C.Cartographic.fromCartesian(cart);
+      const cluster = useVenueStore.getState().activeCluster;
+      const venues = useVenueStore.getState().venues.filter((v) => v.cluster === cluster);
+      const lng = C.Math.toDegrees(c.longitude);
+      const lat = C.Math.toDegrees(c.latitude);
+      const loc = scorePlacedPin(lng, lat, st.sector, venues);
       st.addPlaced({
-        lng: C.Math.toDegrees(c.longitude),
-        lat: C.Math.toDegrees(c.latitude),
+        lng,
+        lat,
         sector: st.sector,
-        cluster: useVenueStore.getState().activeCluster,
+        cluster,
+        locationScore: loc.combined,
+        metroScore: loc.metro,
+        synergyScore: loc.synergy,
+        anchorFitScore: loc.anchorFit,
+        nearestMetroKm: loc.nearestMetroKm,
+        topSynergy: loc.topSynergy,
+        weakAnchors: loc.weakAnchors,
       });
     }, C.ScreenSpaceEventType.LEFT_CLICK);
 
@@ -64,7 +78,7 @@ export function ScenarioLayer({ viewer }: { viewer: any }) {
     return () => { handler.destroy(); if (!viewer.isDestroyed()) viewer.scene.canvas.style.cursor = "default"; };
   }, [viewer, open]);
 
-  // render placed pins
+  // render placed pins (hidden while planner is closed)
   useEffect(() => {
     if (!viewer || viewer.isDestroyed()) return;
     const C = window.Cesium;
@@ -73,9 +87,14 @@ export function ScenarioLayer({ viewer }: { viewer: any }) {
     }
     const bb = billboardsRef.current;
     bb.removeAll();
+    if (!open) {
+      viewer.scene.requestRender?.();
+      return;
+    }
     for (const p of placed) {
       const color = CATEGORY_COLORS[p.sector] ?? "#00D4AA";
-      const url = `data:image/svg+xml,${encodeURIComponent(proposedPinSvg(color))}`;
+      const quality = p.locationScore ?? 1;
+      const url = `data:image/svg+xml,${encodeURIComponent(proposedPinSvg(color, quality))}`;
       bb.add({
         position: C.Cartesian3.fromDegrees(p.lng, p.lat, 60),
         image: url, width: 40, height: 56,
@@ -85,7 +104,7 @@ export function ScenarioLayer({ viewer }: { viewer: any }) {
       });
     }
     viewer.scene.requestRender?.();
-  }, [viewer, placed]);
+  }, [viewer, placed, open]);
 
   useEffect(() => () => {
     if (viewer && !viewer.isDestroyed() && billboardsRef.current) {

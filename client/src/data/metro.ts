@@ -117,3 +117,65 @@ export const CLUSTER_METRO: Record<string, { stations: number; access: number; n
 
 export const clusterMetro = (cluster: string) =>
   CLUSTER_METRO[cluster] ?? { stations: 0, access: 0.5, note: "no direct metro service" };
+
+const EARTH_RADIUS_KM = 6371;
+
+/** Great-circle distance in kilometres. */
+export function haversineKm(lng1: number, lat1: number, lng2: number, lat2: number): number {
+  const rlat1 = (lat1 * Math.PI) / 180;
+  const rlat2 = (lat2 * Math.PI) / 180;
+  const dlat = rlat2 - rlat1;
+  const dlng = ((lng2 - lng1) * Math.PI) / 180;
+  const a =
+    Math.sin(dlat / 2) ** 2 +
+    Math.cos(rlat1) * Math.cos(rlat2) * Math.sin(dlng / 2) ** 2;
+  return EARTH_RADIUS_KM * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function distToSegmentKm(
+  lng: number,
+  lat: number,
+  lngA: number,
+  latA: number,
+  lngB: number,
+  latB: number,
+): number {
+  let min = Infinity;
+  const samples = 10;
+  for (let i = 0; i <= samples; i++) {
+    const t = i / samples;
+    const slng = lngA + t * (lngB - lngA);
+    const slat = latA + t * (latB - latA);
+    min = Math.min(min, haversineKm(lng, lat, slng, slat));
+  }
+  return min;
+}
+
+/** Shortest distance from a point to any Dubai Metro station or line segment (km). */
+export function distanceToNearestMetroKm(lng: number, lat: number): number {
+  let min = Infinity;
+  for (const line of METRO_LINES) {
+    const { stations } = line;
+    for (let i = 0; i < stations.length; i++) {
+      const s = stations[i];
+      min = Math.min(min, haversineKm(lng, lat, s.lng, s.lat));
+      if (i > 0) {
+        const prev = stations[i - 1];
+        min = Math.min(min, distToSegmentKm(lng, lat, prev.lng, prev.lat, s.lng, s.lat));
+      }
+    }
+  }
+  return min;
+}
+
+const METRO_FULL_KM = 0.45;
+const METRO_FADE_KM = 2.8;
+
+/** 0.35 (far) → 1.15 (on top of a station). */
+export function metroScoreAt(lng: number, lat: number): { score: number; distanceKm: number } {
+  const distanceKm = distanceToNearestMetroKm(lng, lat);
+  if (distanceKm <= METRO_FULL_KM) return { score: 1.15, distanceKm };
+  if (distanceKm >= METRO_FADE_KM) return { score: 0.35, distanceKm };
+  const t = (distanceKm - METRO_FULL_KM) / (METRO_FADE_KM - METRO_FULL_KM);
+  return { score: 1.15 - t * (1.15 - 0.35), distanceKm };
+}

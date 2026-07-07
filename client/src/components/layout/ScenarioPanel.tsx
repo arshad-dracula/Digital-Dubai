@@ -33,9 +33,19 @@ export function ScenarioPanel({
 
   // Count comes purely from venues placed on the map for the selected sector.
   const placedHere = placed.filter((p) => p.cluster === cluster);
-  const count = placedHere.filter((p) => p.sector === sector).length;
+  const sectorPins = placedHere.filter((p) => p.sector === sector);
+  const count = sectorPins.length;
 
-  const sim = useMemo(() => simulate(profile, sector, count, Math.max(months, 1)), [profile, sector, count, months]);
+  const sim = useMemo(() => {
+    const pins = placed
+      .filter((p) => p.cluster === cluster && p.sector === sector)
+      .map((p) => ({ lng: p.lng, lat: p.lat, locationScore: p.locationScore }));
+    return simulate(profile, sector, pins.length, Math.max(months, 1), pins);
+  }, [profile, sector, months, placed, cluster]);
+
+  const avgPinScore = sectorPins.length
+    ? sectorPins.reduce((a, p) => a + (p.locationScore ?? 1), 0) / sectorPins.length
+    : null;
 
   // Publish the live projection factor so the heatmap + landmark hover react
   // to the current month. Reset to 1 on unmount.
@@ -104,8 +114,15 @@ export function ScenarioPanel({
         </button>
         <div className="mt-1.5 text-center text-[11px] text-gray-400">
           {count > 0
-            ? <><span className="font-bold text-white">{count}</span> {sector.toLowerCase()} placed in {cluster}</>
-            : <>No {sector.toLowerCase()} placed yet — drop some on the map to project impact</>}
+            ? (
+              <>
+                <span className="font-bold text-white">{count}</span> {sector.toLowerCase()} placed
+                {avgPinScore != null && (
+                  <span className="text-gray-500"> · location score ×{avgPinScore.toFixed(2)}</span>
+                )}
+              </>
+            )
+            : <>No {sector.toLowerCase()} placed yet — drop on the map near metro &amp; complementary venues</>}
         </div>
 
         {/* month / play */}
@@ -193,11 +210,39 @@ export function ScenarioPanel({
           ))}
         </div>
 
-        {/* metro factor */}
+        {/* metro + location factors */}
         <div className="mt-3 rounded-lg border border-white/10 bg-white/5 p-2.5 text-[10px] text-gray-400">
-          🚇 Metro: <span className="text-gray-200">{profile.metro.stations} station{profile.metro.stations === 1 ? "" : "s"}</span> · {profile.metro.note}.
-          Footfall multiplier ×{sim.metroMultiplier.toFixed(2)}.
+          <div>
+            🚇 Metro access uses live distance to Red/Green lines
+            {count > 0
+              ? <> · avg ×{sim.locationMultiplier.toFixed(2)} location multiplier</>
+              : <> · cluster baseline ×{sim.metroMultiplier.toFixed(2)}</>}
+          </div>
+          <div className="mt-1 text-gray-500">{profile.metro.note}</div>
         </div>
+
+        {sectorPins.length > 0 && (
+          <div className="mt-2 space-y-1">
+            <h4 className="text-[10px] font-semibold uppercase tracking-wider text-gray-400">Placed pin scores</h4>
+            {sectorPins.map((p) => (
+              <div key={p.id} className="rounded border border-white/10 bg-white/5 px-2 py-1.5 text-[10px] text-gray-300">
+                <div className="flex justify-between">
+                  <span>×{(p.locationScore ?? 1).toFixed(2)} combined</span>
+                  <span className="text-gray-500">{p.nearestMetroKm != null ? `${p.nearestMetroKm.toFixed(2)} km to metro` : ""}</span>
+                </div>
+                <div className="mt-0.5 text-gray-500">
+                  Metro ×{(p.metroScore ?? 1).toFixed(2)}
+                  {" · "}Synergy ×{(p.synergyScore ?? 1).toFixed(2)}
+                  {p.topSynergy ? ` (${p.topSynergy})` : ""}
+                  {" · "}Anchors ×{(p.anchorFitScore ?? 1).toFixed(2)}
+                </div>
+                {p.weakAnchors && p.weakAnchors.length > 0 && (
+                  <div className="mt-0.5 text-amber-400/90">Far from: {p.weakAnchors.join(", ")}</div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
 
         {placedHere.length > 0 && (
           <button onClick={clearPlaced} className="mt-3 w-full rounded-lg border border-white/10 bg-white/5 py-1.5 text-[10px] font-semibold text-gray-300 hover:bg-white/10">
