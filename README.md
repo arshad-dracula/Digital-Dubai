@@ -75,6 +75,20 @@ window.DigitalDubaiDashboard.listClusterTags()
 window.DigitalDubaiDashboard.listLandmarkTags()
 window.DigitalDubaiDashboard.getBindEventCatalog()
 window.DigitalDubaiDashboard.listBindEvents()
+
+// Filters, layers & top-bar panels
+window.DigitalDubaiDashboard.setLayerEnabled('heatmap', true)   // heatmap|columns|flags|metro|bars3d
+window.DigitalDubaiDashboard.toggleFilterPanel()
+window.DigitalDubaiDashboard.toggleLayersPanel()
+window.DigitalDubaiDashboard.clearFilters()
+window.DigitalDubaiDashboard.setLayout('mirror')                // default|mirror|focus
+
+// Scenario ("what-if") planner — requires a cluster to already be active
+window.DigitalDubaiDashboard.setScenarioOpen(true)
+window.DigitalDubaiDashboard.setScenarioSector('Restaurants')
+window.DigitalDubaiDashboard.setScenarioCount(5)
+window.DigitalDubaiDashboard.setScenarioMonths(6)
+window.DigitalDubaiDashboard.setScenarioPlaying(true)
 ```
 
 **postMessage** (alternative host):
@@ -87,8 +101,11 @@ window.DigitalDubaiDashboard.listBindEvents()
 
 ### Web → Unreal (bind events)
 
-When the dashboard view changes (from UE commands **or** in-widget UI clicks), the widget
-broadcasts events to Unreal via:
+Every user action — navigation, filters, layer toggles, top-bar panels, and the
+scenario planner — broadcasts to Unreal, whether it came from a UE command **or**
+an in-widget UI click. The widget subscribes directly to its state stores
+(`ue5Bridge.ts` for navigation, `actionBridge.ts` for everything else), so no
+button needs to be instrumented individually. It broadcasts events to Unreal via:
 
 - `window.ue.interface.broadcast(eventName, jsonPayload)` (UE Web Browser plugin)
 - `window.ue.interface.call(eventName, jsonPayload)` (alternate binding)
@@ -191,6 +208,59 @@ When a **landmark** is selected, the matching cluster event is **also** fired
 Event names are derived from tags: non-alphanumeric characters become `_`
 (e.g. `burj-khalifa` → `OnDashboardLandmark_burj_khalifa`).
 
+### Filters
+
+| Bind event | Fired when… | Payload |
+|------------|-------------|---------|
+| `OnDashboardFilterChanged` | Any filter changes | full `FilterState` |
+| `OnDashboardFilter_Nationality` | Nationality selection changes | `{ nationalities }` |
+| `OnDashboardFilter_Category` | Category selection changes | `{ categories }` |
+| `OnDashboardFilter_Payment` | Payment scheme selection changes | `{ schemes }` |
+| `OnDashboardFilter_DateRange` | Date range changes | `{ date_start, date_end }` |
+| `OnDashboardFilter_HourRange` | Hour-of-day range changes | `{ hour_min, hour_max }` |
+| `OnDashboardFilterCleared` | "Clear all" resets every filter to default | `{}` |
+
+**UE commands:** `clearFilters()`, `toggleFilterPanel()`
+
+### Layers (generic + per layer)
+
+| Bind event | Layer | Payload |
+|------------|-------|---------|
+| `OnDashboardLayerToggled` | *(any)* | `{ layer, enabled }` |
+| `OnDashboardLayer_heatmap` | `heatmap` | `{ layer: 'heatmap', enabled }` |
+| `OnDashboardLayer_columns` | `columns` | `{ layer: 'columns', enabled }` |
+| `OnDashboardLayer_flags` | `flags` | `{ layer: 'flags', enabled }` |
+| `OnDashboardLayer_metro` | `metro` | `{ layer: 'metro', enabled }` |
+| `OnDashboardLayer_bars3d` | `bars3d` | `{ layer: 'bars3d', enabled }` |
+| `OnDashboardLayersPanelToggled` | Layers panel opened/closed | `{ open }` |
+
+**UE command:** `setLayerEnabled('heatmap', true)` — since there's no in-widget
+scene, each layer toggle exists purely to tell UE5 which layer to show/hide in
+its own render.
+
+### UI chrome
+
+| Bind event | Fired when… | Payload |
+|------------|-------------|---------|
+| `OnDashboardLayoutChanged` | Panel layout preset changes | `{ layout: 'default'\|'mirror'\|'focus' }` |
+| `OnDashboardGlassOpacityChanged` | Glass-panel opacity slider changes | `{ glassOpacity }` |
+
+**UE command:** `setLayout('mirror')`
+
+### Scenario ("what-if") planner
+
+| Bind event | Fired when… | Payload |
+|------------|-------------|---------|
+| `OnDashboardScenarioOpened` | Planner opened for the active cluster | `{ cluster, sector }` |
+| `OnDashboardScenarioClosed` | Planner closed | `{}` |
+| `OnDashboardScenarioSectorChanged` | New-venue sector changes | `{ sector }` |
+| `OnDashboardScenarioCountChanged` | Hypothetical venue count changes | `{ count }` |
+| `OnDashboardScenarioMonthChanged` | Projection month scrubbed | `{ months }` |
+| `OnDashboardScenarioPlaybackChanged` | Play/pause toggled | `{ playing }` |
+
+**UE commands:** `setScenarioOpen(true)`, `setScenarioSector('Restaurants')`,
+`setScenarioCount(5)`, `setScenarioMonths(6)`, `setScenarioPlaying(true)`
+
 ### Blueprint example
 
 When the player enters Downtown Dubai in UE:
@@ -210,7 +280,9 @@ updated (or use `OnDashboardViewChanged` and parse `view` / `tag` from the JSON 
 ```
 client/src/
   ue5/
-    ue5Bridge.ts           window.DigitalDubaiDashboard API + UE event broadcast
+    ue5Bridge.ts           window.DigitalDubaiDashboard API + UE inbound setters
+    actionBridge.ts         broadcasts filter/layer/UI/scenario actions to UE
+    emit.ts                 shared "broadcast to Unreal" transport
     dashboardNavigation.ts  aerial / cluster / landmark state transitions
     tagRegistry.ts          resolve cluster & landmark tags
     eventNames.ts           bind event name catalog

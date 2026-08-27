@@ -82,27 +82,10 @@ export const SCHEME_COLORS: Record<string, string> = {
   UnionPay: "#A855F7",
 };
 
-export const CLUSTER_CAMERA: Record<string, { lng: number; lat: number; altitude: number; heading?: number }> = {
-  "Downtown Dubai": { lng: 55.2744, lat: 25.210, altitude: 5500, heading: 0 },
-  "Dubai Marina":   { lng: 55.137,  lat: 25.069, altitude: 3000, heading: 0 },
-};
-
 /** Hero imagery for cluster right-panel headers (served from /public). */
 export const CLUSTER_IMAGES: Record<string, string> = {
   "Downtown Dubai": "/images/clusters/downtown-dubai.jpg",
   "Dubai Marina": "/images/clusters/dubai-marina.jpg",
-};
-
-export const DUBAI_OVERVIEW = { lng: 55.20, lat: 24.92, altitude: 38000, heading: 0, pitch: -60 };
-
-/**
- * Cesium Ion 3D tileset assets per cluster. Downtown Dubai loads both its
- * dedicated tileset (4627304) and the extended Bur Dubai area (4572582).
- * Dubai Marina uses 4559039.
- */
-export const CLUSTER_TILESETS: Record<string, number | number[] | null> = {
-  "Downtown Dubai": [4627304, 4572582],
-  "Dubai Marina": 4559039,
 };
 
 /**

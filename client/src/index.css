@@ -26,7 +26,7 @@ body,
   color: var(--text);
 }
 
-/* Dark glass panel — Cesium scene shows through at the edges */
+/* Dark glass panel — the UE5 3D scene shows through at the edges */
 .glass-panel {
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
@@ -57,16 +57,6 @@ input[type="range"] {
   accent-color: var(--accent);
 }
 
-/* Hide Cesium's credit strip behind the UI but keep it accessible */
-.cesium-viewer-bottom {
-  z-index: 5;
-}
-
-/* Globe-entry hint pulse */
-@keyframes globeHintPulse {
-  0%, 100% { opacity: 0.7; }
-  50% { opacity: 1; }
-}
 
 /* Expand handles — gentle ring pulse when collapsed */
 @keyframes expandPulse {

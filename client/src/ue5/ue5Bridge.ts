@@ -24,6 +24,13 @@ import {
 } from "./eventNames";
 import { listClusterTags, listLandmarkTags } from "./tagRegistry";
 import { useVenueStore } from "../store/venueStore";
+import { useFilterStore } from "../store/filterStore";
+import { useUIStore, type Layout } from "../store/uiStore";
+import { useScenarioStore } from "../store/scenarioStore";
+import type { Sector } from "../data/predict";
+import { emitToUnreal } from "./emit";
+import { installActionBridge } from "./actionBridge";
+import type { LayerKey } from "./eventNames";
 
 export type UE5ViewHandler = (state: DashboardState) => void;
 
@@ -42,6 +49,19 @@ export interface DigitalDubaiDashboardAPI {
   onClusterView: (handler: UE5ViewHandler) => () => void;
   onLandmarkView: (handler: UE5ViewHandler) => () => void;
   onViewChanged: (handler: UE5ViewHandler) => () => void;
+
+  // ── Inbound actions (UE → Web) — each mirrors an in-widget control and
+  // fires the matching OnDashboard* bind event back out (see actionBridge.ts). ──
+  setLayerEnabled: (layer: LayerKey, enabled: boolean) => void;
+  toggleFilterPanel: () => void;
+  toggleLayersPanel: () => void;
+  clearFilters: () => void;
+  setLayout: (layout: Layout) => void;
+  setScenarioOpen: (open: boolean) => void;
+  setScenarioSector: (sector: string) => void;
+  setScenarioCount: (count: number) => void;
+  setScenarioMonths: (months: number) => void;
+  setScenarioPlaying: (playing: boolean) => void;
 }
 
 type HandlerMap = {
@@ -57,31 +77,6 @@ const handlers: HandlerMap = {
   landmark: new Set(),
   changed: new Set(),
 };
-
-function emitToUnreal(event: string, state: DashboardState) {
-  const payload = JSON.stringify(state);
-  const w = window as any;
-
-  if (w.ue?.interface?.broadcast) {
-    try {
-      w.ue.interface.broadcast(event, payload);
-    } catch {
-      /* UE plugin not present */
-    }
-  }
-
-  if (w.ue?.interface?.call) {
-    try {
-      w.ue.interface.call(event, payload);
-    } catch {
-      /* alternate UE binding */
-    }
-  }
-
-  if (w.chrome?.webview?.postMessage) {
-    w.chrome.webview.postMessage({ event, ...state });
-  }
-}
 
 function statesEqual(a: DashboardState, b: DashboardState): boolean {
   return (
@@ -157,6 +152,20 @@ export const DigitalDubaiDashboard: DigitalDubaiDashboardAPI = {
   onClusterView: (handler) => addHandler(handlers.cluster, handler),
   onLandmarkView: (handler) => addHandler(handlers.landmark, handler),
   onViewChanged: (handler) => addHandler(handlers.changed, handler),
+
+  setLayerEnabled: (layer, enabled) => {
+    if (useFilterStore.getState().layers[layer] !== enabled) useFilterStore.getState().toggleLayer(layer);
+  },
+  toggleFilterPanel: () => useUIStore.getState().toggleFilterPanel(),
+  toggleLayersPanel: () => useUIStore.getState().toggleLayersPanel(),
+  clearFilters: () => useFilterStore.getState().clearAllFilters(),
+  setLayout: (layout) => useUIStore.getState().setLayout(layout),
+
+  setScenarioOpen: (open) => useScenarioStore.getState().setOpen(open),
+  setScenarioSector: (sector) => useScenarioStore.getState().setSector(sector as Sector),
+  setScenarioCount: (count) => useScenarioStore.getState().setHypotheticalCount(count),
+  setScenarioMonths: (months) => useScenarioStore.getState().setMonths(months),
+  setScenarioPlaying: (playing) => useScenarioStore.getState().setPlaying(playing),
 };
 
 export function installUE5Bridge() {
@@ -186,6 +195,7 @@ export function installUE5Bridge() {
   });
 
   navigateToAerial();
+  installActionBridge();
 }
 
 declare global {
