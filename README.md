@@ -166,42 +166,49 @@ When a **landmark** is selected, the matching cluster event is **also** fired
 
 ### Landmark view (generic + per landmark)
 
-| Bind event | Landmark tag (id) | Display name |
-|------------|-----------------|--------------|
-| `OnDashboardLandmarkView` | *(any landmark)* | — |
-| `OnDashboardLandmark_burj_khalifa` | `burj-khalifa` | Burj Khalifa |
-| `OnDashboardLandmark_dubai_mall` | `dubai-mall` | The Dubai Mall |
-| `OnDashboardLandmark_dubai_fountain` | `dubai-fountain` | Dubai Fountain |
-| `OnDashboardLandmark_address_downtown` | `address-downtown` | Address Downtown |
-| `OnDashboardLandmark_souk_al_bahar` | `souk-al-bahar` | Souk Al Bahar |
-| `OnDashboardLandmark_jbr_walk` | `jbr-walk` | JBR The Walk |
-| `OnDashboardLandmark_marina_mall` | `marina-mall` | Marina Mall |
-| `OnDashboardLandmark_ain_dubai` | `ain-dubai` | Ain Dubai |
-| `OnDashboardLandmark_address_marina` | `address-marina` | Address Dubai Marina |
-| `OnDashboardLandmark_pier_7` | `pier-7` | Pier 7 |
-| `OnDashboardLandmark_media_one_hotel` | `media-one-hotel` | Media One Hotel |
-| `OnDashboardLandmark_hub_zero` | `hub-zero` | Hub Zero |
-| `OnDashboardLandmark_radisson_blu_media_city` | `radisson-blu-media-city` | Radisson Blu Media City |
-| `OnDashboardLandmark_du_arena` | `du-arena` | du Arena |
-| `OnDashboardLandmark_courtyard_tecom` | `courtyard-tecom` | Courtyard Tecom |
-| `OnDashboardLandmark_studio_city_hotel` | `studio-city-hotel` | Studio City Hotel |
-| `OnDashboardLandmark_knowledge_village_cafe` | `knowledge-village-cafe` | Knowledge Village Cafe |
-| `OnDashboardLandmark_bonnington_jlt` | `bonnington-jlt` | Bonnington JLT |
-| `OnDashboardLandmark_jlt_park` | `jlt-park` | JLT Park |
-| `OnDashboardLandmark_jw_marriott_marquis` | `jw-marriott-marquis` | JW Marriott Marquis |
-| `OnDashboardLandmark_bay_avenue_mall` | `bay-avenue-mall` | Bay Avenue Mall |
-| `OnDashboardLandmark_the_opus` | `the-opus` | The Opus |
-| `OnDashboardLandmark_zabeel_park` | `zabeel-park` | Zabeel Park |
-| `OnDashboardLandmark_dubai_frame` | `dubai-frame` | Dubai Frame |
-| `OnDashboardLandmark_karama_shopping` | `karama-shopping` | Karama Shopping |
-| `OnDashboardLandmark_wafi_mall` | `wafi-mall` | Wafi Mall |
-| `OnDashboardLandmark_raffles_dubai` | `raffles-dubai` | Raffles Dubai |
-| `OnDashboardLandmark_dwtc` | `dwtc` | Dubai World Trade Centre |
-| `OnDashboardLandmark_conrad_dubai` | `conrad-dubai` | Conrad Dubai |
-| `OnDashboardLandmark_dubai_museum` | `dubai-museum` | Dubai Museum |
-| `OnDashboardLandmark_gold_souk` | `gold-souk` | Gold Souk |
-| `OnDashboardLandmark_burjuman_mall` | `burjuman-mall` | BurJuman Mall |
-| `OnDashboardLandmark_creek_park` | `creek-park` | Creek Park |
+| Bind event | Landmark tag (id) | Display name | Cluster |
+|------------|-----------------|--------------|---------|
+| `OnDashboardLandmarkView` | *(any landmark)* | — | — |
+| `OnDashboardLandmark_burj_khalifa` | `burj-khalifa` | Burj Khalifa | Downtown Dubai |
+| `OnDashboardLandmark_dubai_mall` | `dubai-mall` | The Dubai Mall | Downtown Dubai |
+| `OnDashboardLandmark_dubai_fountain` | `dubai-fountain` | Dubai Fountain | Downtown Dubai |
+| `OnDashboardLandmark_address_downtown` | `address-downtown` | Address Downtown | Downtown Dubai |
+| `OnDashboardLandmark_souk_al_bahar` | `souk-al-bahar` | Souk Al Bahar | Downtown Dubai |
+| `OnDashboardLandmark_jbr_walk` | `jbr-walk` | JBR The Walk | Dubai Marina |
+| `OnDashboardLandmark_marina_mall` | `marina-mall` | Marina Mall | Dubai Marina |
+| `OnDashboardLandmark_ain_dubai` | `ain-dubai` | Ain Dubai | Dubai Marina |
+| `OnDashboardLandmark_address_marina` | `address-marina` | Address Dubai Marina | Dubai Marina |
+| `OnDashboardLandmark_pier_7` | `pier-7` | Pier 7 | Dubai Marina |
+| `OnDashboardLandmark_media_one_hotel` | `media-one-hotel` | Media One Hotel | Dubai Marina |
+| `OnDashboardLandmark_hub_zero` | `hub-zero` | Hub Zero | Dubai Marina |
+| `OnDashboardLandmark_radisson_blu_media_city` | `radisson-blu-media-city` | Radisson Blu Hotel Media City | Dubai Marina |
+| `OnDashboardLandmark_du_arena` | `du-arena` | du Arena | Dubai Marina |
+| `OnDashboardLandmark_courtyard_tecom` | `courtyard-tecom` | Courtyard by Marriott TECOM | Dubai Marina |
+| `OnDashboardLandmark_studio_city_hotel` | `studio-city-hotel` | Studio One Hotel | Dubai Marina |
+| `OnDashboardLandmark_knowledge_village_cafe` | `knowledge-village-cafe` | Knowledge Village | Dubai Marina |
+| `OnDashboardLandmark_bonnington_jlt` | `bonnington-jlt` | Bonnington Tower JLT | Dubai Marina |
+| `OnDashboardLandmark_jlt_park` | `jlt-park` | JLT Park & Promenade | Dubai Marina |
+| `OnDashboardLandmark_jw_marriott_marquis` | `jw-marriott-marquis` | JW Marriott Marquis | Downtown Dubai |
+| `OnDashboardLandmark_bay_avenue_mall` | `bay-avenue-mall` | Bay Avenue Mall | Downtown Dubai |
+| `OnDashboardLandmark_the_opus` | `the-opus` | The Opus by Zaha Hadid | Downtown Dubai |
+| `OnDashboardLandmark_zabeel_park` | `zabeel-park` | Zabeel Park | Downtown Dubai |
+| `OnDashboardLandmark_dubai_frame` | `dubai-frame` | Dubai Frame | Downtown Dubai¹ |
+| `OnDashboardLandmark_karama_shopping` | `karama-shopping` | Karama Shopping Complex | Downtown Dubai |
+| `OnDashboardLandmark_wafi_mall` | `wafi-mall` | Wafi Mall | Downtown Dubai |
+| `OnDashboardLandmark_raffles_dubai` | `raffles-dubai` | Raffles Dubai | Downtown Dubai |
+| `OnDashboardLandmark_dwtc` | `dwtc` | Dubai World Trade Centre | Downtown Dubai |
+| `OnDashboardLandmark_conrad_dubai` | `conrad-dubai` | Conrad Dubai | Downtown Dubai |
+| `OnDashboardLandmark_dubai_museum` | `dubai-museum` | Dubai Museum | Bur Dubai¹ |
+| `OnDashboardLandmark_gold_souk` | `gold-souk` | Dubai Gold Souk | Bur Dubai¹ |
+| `OnDashboardLandmark_burjuman_mall` | `burjuman-mall` | BurJuman Mall | Bur Dubai¹ |
+| `OnDashboardLandmark_creek_park` | `creek-park` | Dubai Creek Park | Bur Dubai¹ |
+
+¹ "Bur Dubai" is not a selectable cluster (`setClusterView` only accepts `Downtown
+Dubai` / `Dubai Marina`) — these landmarks still resolve via
+`setLandmarkView(tag)`, they just won't fire a matching `OnDashboardCluster_*`
+event. `dubai-frame` also exists as two separate entries in the landmark data
+(one tagged Downtown Dubai, one Bur Dubai) that both resolve to this same id
+and bind event — a data duplicate to clean up upstream, not a widget bug.
 
 **UE command:** `setLandmarkView('conrad-dubai')` or `setLandmarkView('Conrad Dubai')`
 
