@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from "recharts";
 import { useVenueStore } from "../../store/venueStore";
 import { useScenarioStore } from "../../store/scenarioStore";
 import { LANDMARKS } from "../../data/landmarks";
-import { CATEGORY_COLORS, fmtShort } from "../../types";
+import { CLUSTER_IMAGES } from "../../types";
+import { ScenarioPlannerIcon } from "./LayerIcons";
 
 const fmtAED = (n: number) =>
   n >= 1_000_000 ? `${(n / 1_000_000).toFixed(2)}M` : n >= 1_000 ? `${(n / 1_000).toFixed(1)}K` : String(n);
@@ -52,10 +52,7 @@ export function ClusterPanel({
   const clusterLandmarks = LANDMARKS.filter((l) => l.cluster === cluster).sort((a, b) => b.totalSpend - a.totalSpend);
   const top = clusterLandmarks[0];
 
-  const catTotals = summary ? sumRecords(summary.venues.map((v) => v.category_breakdown)) : {};
-  const catSorted = Object.entries(catTotals).sort((a, b) => b[1] - a[1]);
-  const catData = catSorted.map(([name, value]) => ({ name, value }));
-  const catTotal = catSorted.reduce((a, [, v]) => a + v, 0) || 1;
+  const clusterImage = CLUSTER_IMAGES[cluster];
 
   const natTotals = summary ? sumRecords(summary.venues.map((v) => v.nationality_breakdown)) : {};
   const natSorted = Object.entries(natTotals).sort((a, b) => b[1] - a[1]);
@@ -71,11 +68,22 @@ export function ClusterPanel({
         <button onClick={onClose} className="absolute right-3 top-3 flex h-7 w-7 items-center justify-center rounded-full bg-white/10 text-sm text-gray-300 hover:bg-white/20 hover:text-white" aria-label="Close">✕</button>
         <div className="text-[10px] font-semibold uppercase tracking-wider text-gray-400">Cluster · {venueCount} venues</div>
         <h2 className="text-lg font-bold leading-tight text-white">{cluster}</h2>
+        {clusterImage ? (
+          <div className="mt-2 overflow-hidden rounded-lg border border-white/10">
+            <img
+              src={clusterImage}
+              alt={cluster}
+              className="h-32 w-full object-cover"
+              loading="lazy"
+            />
+          </div>
+        ) : null}
         <button
           onClick={() => openScenario(true)}
-          className="mt-2 w-full rounded-lg border border-[#00D4AA]/50 bg-[#00D4AA]/10 py-1.5 text-[11px] font-semibold text-[#00D4AA] transition-colors hover:bg-[#00D4AA]/20"
+          className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg border border-[#00D4AA]/50 bg-[#00D4AA]/10 py-1.5 text-[11px] font-semibold text-[#00D4AA] transition-colors hover:bg-[#00D4AA]/20"
         >
-          🔮 Scenario Planner — predict growth
+          <ScenarioPlannerIcon size={14} />
+          Scenario Planner — predict growth
         </button>
       </div>
 
@@ -110,32 +118,6 @@ export function ClusterPanel({
               <div>
                 <div className="text-[9px] font-semibold uppercase tracking-wider text-gray-400">Avg Ticket</div>
                 <div className="text-base font-bold text-white">AED {Math.round(summary?.avg_ticket ?? 0)}</div>
-              </div>
-            </div>
-
-            {/* Category breakdown */}
-            <div className="mt-3">
-              <h4 className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-gray-400">Spend by Category</h4>
-              <div className="flex items-center gap-2">
-                <div className="h-28 w-28 shrink-0">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <PieChart>
-                      <Pie data={catData} dataKey="value" innerRadius={28} outerRadius={48} paddingAngle={2} strokeWidth={0}>
-                        {catData.map((d) => <Cell key={d.name} fill={CATEGORY_COLORS[d.name] ?? "#607D8B"} />)}
-                      </Pie>
-                      <Tooltip formatter={(v: number) => fmtShort(v)} contentStyle={{ background: "#0b1226", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, fontSize: 11 }} />
-                    </PieChart>
-                  </ResponsiveContainer>
-                </div>
-                <ul className="flex-1 space-y-1 text-[11px]">
-                  {catSorted.map(([name, v]) => (
-                    <li key={name} className="flex items-center gap-1.5">
-                      <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: CATEGORY_COLORS[name] ?? "#607D8B" }} />
-                      <span className="flex-1 truncate text-gray-300">{name}</span>
-                      <span className="font-medium text-gray-200">{((v / catTotal) * 100).toFixed(0)}%</span>
-                    </li>
-                  ))}
-                </ul>
               </div>
             </div>
 

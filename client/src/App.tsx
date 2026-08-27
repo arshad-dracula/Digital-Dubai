@@ -5,13 +5,16 @@ import { LandmarkListPanel } from "./components/layout/LandmarkListPanel";
 import { ClusterPanel } from "./components/layout/ClusterPanel";
 import { ScenarioPanel } from "./components/layout/ScenarioPanel";
 import { BottomPanels } from "./components/layout/BottomPanels";
+import { FilterSidebar } from "./components/layout/FilterSidebar";
+import { LayersMenu } from "./components/layout/LayersMenu";
 import { useSpendData } from "./hooks/useSpendData";
 import { useVenueStore } from "./store/venueStore";
 import { useUIStore } from "./store/uiStore";
 import { useScenarioStore } from "./store/scenarioStore";
 
-const HEADER_H = 104;
-const PANEL_GAP = 16;
+// Layout constants (px)
+const HEADER_H = 96; // top bar + left breadcrumb row
+const PANEL_GAP = 12;
 
 export default function App() {
   useSpendData();
@@ -23,12 +26,20 @@ export default function App() {
   const glassOpacity = useUIStore((s) => s.glassOpacity);
   const layout = useUIStore((s) => s.layout);
   const scenarioOpen = useScenarioStore((s) => s.open);
+  const filterPanelOpen = useUIStore((s) => s.filterPanelOpen);
+  const layersPanelOpen = useUIStore((s) => s.layersPanelOpen);
+  const rightMenuOpen = filterPanelOpen || layersPanelOpen;
 
   const PANEL_BOTTOM = 56;
   const topOffset = HEADER_H + PANEL_GAP;
+  const filterSidebarTop = 52;
+
+  // Layout presets decide which side each panel sits on (and whether the
+  // venue list is shown at all).
   const listSide: "left" | "right" = layout === "mirror" ? "right" : "left";
   const detailSide: "left" | "right" = layout === "mirror" ? "left" : "right";
   const showList = layout !== "focus";
+  const hideRightPanels = (side: "left" | "right") => rightMenuOpen && side === "right";
 
   useEffect(() => {
     document.body.classList.toggle("app-ready", appReady);
@@ -39,19 +50,16 @@ export default function App() {
   }, [glassOpacity]);
 
   return (
-    <div
-      className="dashboard-root"
-      style={{
-        position: "relative",
-        width: "100vw",
-        height: "100vh",
-        background: "var(--bg)",
-      }}
-    >
+    // Transparent root — the 3D scene is rendered by UE5 behind this WebView;
+    // this widget only draws the glass UI overlay on top of it.
+    <div className="dashboard-root" style={{ position: "relative", width: "100vw", height: "100vh" }}>
       <div className="app-ui">
         <TopBar />
+        <FilterSidebar topOffset={filterSidebarTop} />
+        <LayersMenu topOffset={filterSidebarTop} />
 
-        {activeCluster && showList && (
+        {/* Left/right venue list once a cluster is selected (hidden in Focus) */}
+        {activeCluster && showList && !hideRightPanels(listSide) && (
           <LandmarkListPanel
             cluster={activeCluster}
             onClose={() => setActiveCluster(null)}
@@ -63,14 +71,15 @@ export default function App() {
 
         <BottomPanels />
 
-        {scenarioOpen && activeCluster ? (
+        {/* Detail panel priority: scenario planner > landmark detail > cluster overview */}
+        {!hideRightPanels(detailSide) && scenarioOpen && activeCluster ? (
           <ScenarioPanel
             cluster={activeCluster}
             topOffset={topOffset}
             bottomOffset={PANEL_BOTTOM}
             side={detailSide}
           />
-        ) : activeLandmark ? (
+        ) : !hideRightPanels(detailSide) && activeLandmark ? (
           <LandmarkPanel
             landmark={activeLandmark}
             onClose={() => setActiveLandmark(null)}
@@ -78,7 +87,7 @@ export default function App() {
             bottomOffset={PANEL_BOTTOM}
             side={detailSide}
           />
-        ) : activeCluster ? (
+        ) : !hideRightPanels(detailSide) && activeCluster ? (
           <ClusterPanel
             cluster={activeCluster}
             onClose={() => setActiveCluster(null)}

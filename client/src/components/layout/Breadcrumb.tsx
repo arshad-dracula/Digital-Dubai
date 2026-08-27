@@ -27,10 +27,8 @@ export function Breadcrumb() {
 
   return (
     <div
-      className="glass-panel pointer-events-auto"
+      className="glass-panel pointer-events-auto inline-flex w-fit max-w-full items-center"
       style={{
-        display: "flex",
-        alignItems: "center",
         padding: "6px 14px",
         fontSize: 12,
         fontFamily: "Poppins, system-ui, sans-serif",

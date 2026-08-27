@@ -1,14 +1,12 @@
-import { useMemo, useState, useRef, useEffect } from "react";
+import { useMemo, useState, useEffect } from "react";
 import {
   PieChart, Pie, Cell, ResponsiveContainer, Tooltip,
   AreaChart, Area, XAxis, YAxis,
 } from "recharts";
 import { useVenueStore } from "../../store/venueStore";
-import { useFilterStore } from "../../store/filterStore";
 import { useScenarioStore } from "../../store/scenarioStore";
 import { temporalFraction } from "../../data/mockData";
-import { CATEGORY_COLORS, CATEGORIES, NATIONALITIES, SCHEMES, fmtShort } from "../../types";
-import { RangeCalendar } from "./RangeCalendar";
+import { CATEGORY_COLORS, fmtShort } from "../../types";
 
 // Reference month day counts (UAE leisure weekend = Fri/Sat/Sun).
 const WEEKDAY_DAYS = (30 * 4) / 7;
@@ -16,9 +14,8 @@ const WEEKEND_DAYS = (30 * 3) / 7;
 const fmtHour = (h: number) => `${String(h).padStart(2, "0")}:00`;
 
 // Reserved bottom px reported to App so the side panels end above this region.
-const H_COLLAPSED = 56;   // just the expand handle
-const H_BAR = 68;         // filter bar only (global view)
-const H_CHARTS = 312;     // charts strip + bar (cluster view)
+const H_COLLAPSED = 44;
+const H_CHARTS = 248;
 
 const sumRecords = (records: Record<string, number>[]): Record<string, number> => {
   const out: Record<string, number> = {};
@@ -45,91 +42,12 @@ function landmarkHourlyCurve(category: string, totalSpend: number): number[] {
 
 function HBar({ label, pct, right }: { label: string; pct: number; right: string }) {
   return (
-    <div className="flex items-center gap-2 py-0.5 text-[11px]">
-      <span className="w-20 truncate text-gray-300">{label}</span>
-      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/5">
+    <div className="flex items-center gap-1.5 py-0.5 text-[10px]">
+      <span className="w-16 truncate text-gray-300">{label}</span>
+      <div className="h-1 flex-1 overflow-hidden rounded-full bg-white/5">
         <div className="h-full rounded-full" style={{ width: `${Math.min(100, pct)}%`, background: NAT_BAR }} />
       </div>
-      <span className="w-14 text-right font-medium text-gray-200">{right}</span>
-    </div>
-  );
-}
-
-/** A bottom-bar pill that opens a popover panel ABOVE it (controlled). */
-function FilterPill({
-  id,
-  label,
-  active,
-  openId,
-  setOpenId,
-  children,
-}: {
-  id: string;
-  label: string;
-  active: boolean;
-  openId: string | null;
-  setOpenId: (v: string | null) => void;
-  children: () => React.ReactNode;
-}) {
-  const open = openId === id;
-  return (
-    <div className="relative shrink-0" data-filterpill>
-      <button
-        onClick={() => setOpenId(open ? null : id)}
-        className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold transition-colors ${
-          active
-            ? "bg-[#00D4AA] text-gray-900"
-            : open
-            ? "border border-[#00D4AA]/50 bg-[#00D4AA]/10 text-[#00D4AA]"
-            : "border border-white/10 bg-white/5 text-gray-300 hover:bg-white/10 hover:text-gray-100"
-        }`}
-      >
-        {label}
-        <span className="text-[9px] opacity-70">{open ? "▾" : "▴"}</span>
-      </button>
-      {open && (
-        <div className="glass-panel filter-pop absolute bottom-full left-1/2 z-40 mb-2 w-56 -translate-x-1/2 p-2 shadow-2xl">
-          {children()}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function CheckList({
-  options,
-  selected,
-  onToggle,
-  onSelectAll,
-  onClear,
-  dots,
-}: {
-  options: readonly string[];
-  selected: string[];
-  onToggle: (v: string) => void;
-  onSelectAll: () => void;
-  onClear: () => void;
-  dots?: Record<string, string>;
-}) {
-  return (
-    <div>
-      <div className="mb-1 flex items-center justify-between border-b border-white/10 px-1 pb-1.5">
-        <button onClick={onSelectAll} className="text-[10px] font-semibold text-[#00D4AA] hover:underline">
-          Select all
-        </button>
-        <button onClick={onClear} className="text-[10px] font-semibold text-gray-400 hover:text-gray-200">
-          Clear
-        </button>
-      </div>
-      <div className="max-h-52 overflow-y-auto">
-        {options.map((o) => (
-          <label key={o} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 text-xs text-gray-200 hover:bg-white/5">
-            <input type="checkbox" checked={selected.includes(o)} onChange={() => onToggle(o)} className="accent-[#00D4AA]" />
-            {dots?.[o] && <span className="h-2 w-2 rounded-full" style={{ background: dots[o] }} />}
-            {o}
-          </label>
-        ))}
-      </div>
+      <span className="w-12 text-right font-medium text-gray-200">{right}</span>
     </div>
   );
 }
@@ -138,13 +56,6 @@ export function BottomPanels({ onHeightChange }: { onHeightChange?: (px: number)
   const allVenues = useVenueStore((s) => s.venues);
   const activeCluster = useVenueStore((s) => s.activeCluster);
   const activeLandmark = useVenueStore((s) => s.activeLandmark);
-  const {
-    filters,
-    toggleNationality, clearNationalities, setNationalities,
-    toggleCategory, clearCategories, setCategories,
-    toggleScheme, clearSchemes, setSchemes,
-    setHourRange, setDateRange, clearAllFilters,
-  } = useFilterStore();
 
   // Charts are always cluster-scoped — the whole point is per-cluster insight.
   const venues = activeCluster ? allVenues.filter((v) => v.cluster === activeCluster) : allVenues;
@@ -155,37 +66,12 @@ export function BottomPanels({ onHeightChange }: { onHeightChange?: (px: number)
   const projSector = useScenarioStore((s) => s.sector);
   const projecting = projFactor > 1.0001;
 
-  // Master collapse for the whole bottom section (filters + charts).
   const [panelOpen, setPanelOpen] = useState(true);
-  // Which filter popover is open — charts hide while one is expanded.
-  const [openFilter, setOpenFilter] = useState<string | null>(null);
 
-  // Charts only render in a cluster view, when the section is open and no
-  // filter popover is expanded.
-  const chartsVisible = panelOpen && !!activeCluster && !openFilter;
+  const chartsVisible = panelOpen && !!activeCluster;
 
-  // Report reserved bottom px so the side panels end above this region.
-  const reserved = !panelOpen ? H_COLLAPSED : activeCluster ? H_CHARTS : H_BAR;
+  const reserved = !panelOpen ? H_COLLAPSED : activeCluster ? H_CHARTS : H_COLLAPSED;
   useEffect(() => { onHeightChange?.(reserved); }, [reserved, onHeightChange]);
-
-  // Close the open filter popover when clicking outside any pill.
-  useEffect(() => {
-    const onDown = (e: MouseEvent) => {
-      if (!(e.target as HTMLElement).closest?.("[data-filterpill]")) setOpenFilter(null);
-    };
-    document.addEventListener("mousedown", onDown);
-    return () => document.removeEventListener("mousedown", onDown);
-  }, []);
-
-  // Local hour-range slider state, debounced before dispatching to the store.
-  const [range, setRange] = useState<[number, number]>([filters.hour_min, filters.hour_max]);
-  useEffect(() => { setRange([filters.hour_min, filters.hour_max]); }, [filters.hour_min, filters.hour_max]);
-  const debounceRef = useRef<ReturnType<typeof setTimeout>>();
-  useEffect(() => {
-    clearTimeout(debounceRef.current);
-    debounceRef.current = setTimeout(() => setHourRange(range[0], range[1]), 200);
-    return () => clearTimeout(debounceRef.current);
-  }, [range, setHourRange]);
 
   const { natTotals, catTotals, hourly, total, peak, weekday, weekend } = useMemo(() => {
     const natTotals = sumRecords(venues.map((v) => v.nationality_breakdown));
@@ -240,33 +126,15 @@ export function BottomPanels({ onHeightChange }: { onHeightChange?: (px: number)
     };
   }, [activeLandmark, hourly]);
 
-  const hourLabel =
-    filters.hour_min === 0 && filters.hour_max === 23
-      ? "Hours"
-      : `${fmtHour(filters.hour_min)}–${fmtHour(filters.hour_max)}`;
-  const dateLabel = filters.date_start
-    ? `${filters.date_start}${filters.date_end ? ` → ${filters.date_end}` : "…"}`
-    : "Date";
-
-  const anyFilterActive =
-    filters.nationalities.length > 0 ||
-    filters.categories.length > 0 ||
-    filters.schemes.length > 0 ||
-    !!filters.date_start ||
-    filters.hour_min !== 0 ||
-    filters.hour_max !== 23;
-
   return (
     <div
       className="pointer-events-auto"
-      style={{ position: "absolute", left: 20, right: 20, bottom: 16, zIndex: 10 }}
+      style={{ position: "absolute", left: 20, right: 20, bottom: 12, zIndex: 10 }}
     >
-      {/* per-cluster analytics — hidden in global view and while a filter is open */}
       {chartsVisible && (
-        <div className="filter-pop mx-auto mb-2 flex w-fit gap-3">
-          {/* By Nationality */}
-          <div className="glass-panel w-[228px] p-2.5">
-            <h3 className="mb-2 text-[11px] font-bold uppercase tracking-wider text-white">
+        <div className="filter-pop mx-auto mb-2 flex w-fit gap-2">
+          <div className="glass-panel w-[190px] p-2">
+            <h3 className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-white">
               By Nationality <span className="font-normal normal-case text-gray-500">({activeCluster})</span>
             </h3>
             {natSorted.slice(0, 6).map(([n, v]) => (
@@ -281,16 +149,15 @@ export function BottomPanels({ onHeightChange }: { onHeightChange?: (px: number)
             )}
           </div>
 
-          {/* By Category */}
-          <div className="glass-panel w-[250px] p-2.5">
-            <h3 className="mb-2 text-[11px] font-bold uppercase tracking-wider text-white">
+          <div className="glass-panel w-[210px] p-2">
+            <h3 className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-white">
               By Category <span className="font-normal normal-case text-gray-500">({activeCluster})</span>
             </h3>
-            <div className="flex h-[96px] items-center gap-2">
+            <div className="flex h-[72px] items-center gap-1.5">
               <div className="h-full w-1/2">
                 <ResponsiveContainer width="100%" height="100%">
                   <PieChart>
-                    <Pie data={catData} dataKey="value" innerRadius={22} outerRadius={38} paddingAngle={2} strokeWidth={0}>
+                    <Pie data={catData} dataKey="value" innerRadius={16} outerRadius={28} paddingAngle={2} strokeWidth={0}>
                       {catData.map((d) => <Cell key={d.name} fill={CATEGORY_COLORS[d.name] ?? "#607D8B"} />)}
                     </Pie>
                     <Tooltip
@@ -300,7 +167,7 @@ export function BottomPanels({ onHeightChange }: { onHeightChange?: (px: number)
                   </PieChart>
                 </ResponsiveContainer>
               </div>
-              <ul className="w-1/2 space-y-1 text-[11px]">
+              <ul className="w-1/2 space-y-0.5 text-[10px]">
                 {catSorted.map(([name, v]) => (
                   <li key={name} className="flex items-center gap-1.5">
                     <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: CATEGORY_COLORS[name] ?? "#607D8B" }} />
@@ -312,20 +179,19 @@ export function BottomPanels({ onHeightChange }: { onHeightChange?: (px: number)
             </div>
           </div>
 
-          {/* Consumption */}
-          <div className="glass-panel w-[330px] p-2.5">
-            <div className="mb-2 flex items-center justify-between">
-              <h3 className="text-[11px] font-bold uppercase tracking-wider text-white">
+          <div className="glass-panel w-[260px] p-2">
+            <div className="mb-1.5 flex items-center justify-between">
+              <h3 className="text-[10px] font-bold uppercase tracking-wider text-white">
                 Consumption{" "}
                 <span className="font-normal normal-case text-gray-500">
                   {consTitle ? `(${consTitle})` : "(AED, hourly)"}
                 </span>
               </h3>
-              <span className="rounded-full border border-[#00D4AA]/40 bg-[#00D4AA]/10 px-2 py-0.5 text-[10px] font-semibold text-[#00D4AA]">
-                Peak {fmtHour(consPeak.hour)} · {(consPeak.windowShare * 100).toFixed(0)}% in ±1h
+              <span className="rounded-full border border-[#00D4AA]/40 bg-[#00D4AA]/10 px-1.5 py-0.5 text-[9px] font-semibold text-[#00D4AA]">
+                Peak {fmtHour(consPeak.hour)} · {(consPeak.windowShare * 100).toFixed(0)}%
               </span>
             </div>
-            <div className="h-[64px]">
+            <div className="h-[48px]">
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart data={consHourly.map((spend, hour) => ({ hour, spend }))} margin={{ left: 0, right: 8, top: 4, bottom: 0 }}>
                   <defs>
@@ -344,8 +210,8 @@ export function BottomPanels({ onHeightChange }: { onHeightChange?: (px: number)
                 </AreaChart>
               </ResponsiveContainer>
             </div>
-            <div className="mt-2 border-t border-white/10 pt-2">
-              <div className="mb-1 text-[9px] font-semibold uppercase tracking-wider text-gray-400">
+            <div className="mt-1.5 border-t border-white/10 pt-1.5">
+              <div className="mb-0.5 text-[8px] font-semibold uppercase tracking-wider text-gray-400">
                 Weekday vs Weekend <span className="font-normal normal-case text-gray-600">(avg / day)</span>
               </div>
               {([
@@ -354,12 +220,12 @@ export function BottomPanels({ onHeightChange }: { onHeightChange?: (px: number)
               ] as const).map(([label, tot, perDay, color]) => {
                 const maxPerDay = Math.max(weekday.total / WEEKDAY_DAYS, weekend.total / WEEKEND_DAYS) || 1;
                 return (
-                  <div key={label} className="flex items-center gap-2 py-0.5 text-[11px]">
-                    <span className="w-14 text-gray-300">{label}</span>
-                    <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/5">
+                  <div key={label} className="flex items-center gap-1.5 py-0.5 text-[10px]">
+                    <span className="w-12 text-gray-300">{label}</span>
+                    <div className="h-1 flex-1 overflow-hidden rounded-full bg-white/5">
                       <div className="h-full rounded-full" style={{ width: `${(perDay / maxPerDay) * 100}%`, background: color }} />
                     </div>
-                    <span className="w-24 text-right font-medium text-gray-200">
+                    <span className="w-20 text-right font-medium text-gray-200">
                       {fmtShort(tot)} <span className="text-gray-500">· {fmtShort(perDay)}/d</span>
                     </span>
                   </div>
@@ -370,84 +236,26 @@ export function BottomPanels({ onHeightChange }: { onHeightChange?: (px: number)
         </div>
       )}
 
-      {/* ── compact, centered control bar ── */}
       {panelOpen ? (
-        <div className="glass-panel mx-auto flex w-fit items-center gap-2.5 rounded-2xl px-3 py-2">
-          <span className="shrink-0 text-[9px] font-semibold uppercase tracking-wider text-gray-500">Filters</span>
-          <FilterPill id="nat" label={filters.nationalities.length ? `Nationality · ${filters.nationalities.length}` : "Nationality"} active={filters.nationalities.length > 0} openId={openFilter} setOpenId={setOpenFilter}>
-            {() => <CheckList options={NATIONALITIES} selected={filters.nationalities} onToggle={toggleNationality} onSelectAll={() => setNationalities([...NATIONALITIES])} onClear={clearNationalities} />}
-          </FilterPill>
-          <FilterPill id="cat" label={filters.categories.length ? `Category · ${filters.categories.length}` : "Category"} active={filters.categories.length > 0} openId={openFilter} setOpenId={setOpenFilter}>
-            {() => <CheckList options={CATEGORIES} selected={filters.categories} onToggle={toggleCategory} onSelectAll={() => setCategories([...CATEGORIES])} onClear={clearCategories} dots={CATEGORY_COLORS} />}
-          </FilterPill>
-          <FilterPill id="pay" label={filters.schemes.length ? `Payment · ${filters.schemes.length}` : "Payment"} active={filters.schemes.length > 0} openId={openFilter} setOpenId={setOpenFilter}>
-            {() => <CheckList options={SCHEMES} selected={filters.schemes} onToggle={toggleScheme} onSelectAll={() => setSchemes([...SCHEMES])} onClear={clearSchemes} />}
-          </FilterPill>
-          <FilterPill id="date" label={dateLabel} active={!!filters.date_start} openId={openFilter} setOpenId={setOpenFilter}>
-            {() => (
-              <div>
-                {(filters.date_start || filters.date_end) && (
-                  <button onClick={() => setDateRange(null, null)} className="mb-1.5 w-full rounded px-2 py-1 text-left text-[11px] text-[#00D4AA] hover:bg-white/5">
-                    Clear dates
-                  </button>
-                )}
-                <RangeCalendar start={filters.date_start} end={filters.date_end} onChange={setDateRange} />
-              </div>
-            )}
-          </FilterPill>
-          <FilterPill id="hours" label={hourLabel} active={filters.hour_min !== 0 || filters.hour_max !== 23} openId={openFilter} setOpenId={setOpenFilter}>
-            {() => (
-              <div className="space-y-2.5 p-1">
-                <div>
-                  <div className="mb-1 flex items-center justify-between text-[10px]">
-                    <span className="text-gray-500">From</span>
-                    <span className="font-semibold text-[#00D4AA]">{fmtHour(range[0])}</span>
-                  </div>
-                  <input type="range" min={0} max={23} value={range[0]}
-                    onChange={(e) => setRange([Math.min(Number(e.target.value), range[1]), range[1]])}
-                    className="w-full accent-[#00D4AA]" />
-                </div>
-                <div>
-                  <div className="mb-1 flex items-center justify-between text-[10px]">
-                    <span className="text-gray-500">To</span>
-                    <span className="font-semibold text-[#00D4AA]">{fmtHour(range[1])}</span>
-                  </div>
-                  <input type="range" min={0} max={23} value={range[1]}
-                    onChange={(e) => setRange([range[0], Math.max(Number(e.target.value), range[0])])}
-                    className="w-full accent-[#00D4AA]" />
-                </div>
-              </div>
-            )}
-          </FilterPill>
-
-          {/* clear all */}
-          {anyFilterActive && (
-            <button
-              onClick={clearAllFilters}
-              className="shrink-0 rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[10px] font-semibold text-gray-300 hover:bg-white/10 hover:text-white"
-            >
-              ✕ Clear all
-            </button>
-          )}
-
-          {/* collapse whole section */}
+        activeCluster ? (
           <button
             onClick={() => setPanelOpen(false)}
-            title="Hide filters & charts"
-            className="shrink-0 flex h-7 w-7 items-center justify-center rounded-lg border border-white/10 text-gray-400 hover:bg-white/10 hover:text-white"
+            title="Hide charts"
+            className="glass-panel mx-auto flex w-fit items-center gap-1.5 rounded-full px-3 py-1 text-[10px] font-semibold text-gray-400 hover:bg-white/10 hover:text-white"
           >
-            ▾
+            ▾ Hide charts
           </button>
-        </div>
+        ) : null
       ) : (
-        // collapsed: a single up-arrow handle that expands the section
-        <button
-          onClick={() => setPanelOpen(true)}
-          title="Show filters & charts"
-          className="glass-panel mx-auto flex w-fit items-center gap-1.5 rounded-full px-4 py-1.5 text-[11px] font-semibold text-[#00D4AA] hover:bg-white/10"
-        >
-          ▴ Filters{activeCluster ? " & Charts" : ""}
-        </button>
+        activeCluster && (
+          <button
+            onClick={() => setPanelOpen(true)}
+            title="Show charts"
+            className="glass-panel mx-auto flex w-fit items-center gap-1.5 rounded-full px-3 py-1 text-[10px] font-semibold text-[#00D4AA] hover:bg-white/10"
+          >
+            ▴ Charts
+          </button>
+        )
       )}
     </div>
   );

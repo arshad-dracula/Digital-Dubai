@@ -8,6 +8,14 @@ export interface PlacedVenue {
   lat: number;
   sector: Sector;
   cluster: string | null;
+  /** Combined metro × synergy × anchor fit (0.25–1.65). */
+  locationScore?: number;
+  metroScore?: number;
+  synergyScore?: number;
+  anchorFitScore?: number;
+  nearestMetroKm?: number;
+  topSynergy?: string | null;
+  weakAnchors?: string[];
 }
 
 interface ScenarioStore {

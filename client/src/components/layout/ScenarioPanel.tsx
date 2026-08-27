@@ -31,6 +31,8 @@ export function ScenarioPanel({
   const scores = useMemo(() => opportunityScores(profile), [profile]);
   const rec = useMemo(() => recommendationText(profile, scores), [profile, scores]);
 
+  // No 3D scene to drop pins on here — the venue count is a manual stepper;
+  // UE5 emits a bind event on change so its own scene can react/visualize.
   const count = hypotheticalCount;
 
   const sim = useMemo(() => simulate(profile, sector, count, Math.max(months, 1)), [profile, sector, count, months]);
@@ -206,10 +208,15 @@ export function ScenarioPanel({
           ))}
         </div>
 
-        {/* metro factor */}
+        {/* metro + location factors */}
         <div className="mt-3 rounded-lg border border-white/10 bg-white/5 p-2.5 text-[10px] text-gray-400">
-          🚇 Metro: <span className="text-gray-200">{profile.metro.stations} station{profile.metro.stations === 1 ? "" : "s"}</span> · {profile.metro.note}.
-          Footfall multiplier ×{sim.metroMultiplier.toFixed(2)}.
+          <div>
+            🚇 Metro access uses live distance to Red/Green lines
+            {count > 0
+              ? <> · avg ×{sim.locationMultiplier.toFixed(2)} location multiplier</>
+              : <> · cluster baseline ×{sim.metroMultiplier.toFixed(2)}</>}
+          </div>
+          <div className="mt-1 text-gray-500">{profile.metro.note}</div>
         </div>
       </div>
     </aside>
